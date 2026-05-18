@@ -6,6 +6,7 @@ import { createPhysicsEngine, spawnMarble, BowlShape } from '../physics/Engine';
 import { logTap } from '../lib/supabase';
 import * as Haptics from 'expo-haptics';
 import { BlurView } from 'expo-blur';
+import { calculateBonusPoints } from '../utils/gameLogic';
 import { Zap, Users, Palette, HelpCircle, ArrowRight } from 'lucide-react-native';
 
 const { width, height } = Dimensions.get('window');
@@ -84,15 +85,9 @@ export default function OnyxMarbles() {
     setOverflowCount(count);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     
-    // Calculate Bonus
-    if (activeGuess) {
-      const diff = Math.abs(activeGuess - count);
-      let bonus = 0;
-      if (diff === 0) bonus = 1000;
-      else if (diff <= 3) bonus = 500;
-      else if (diff <= 10) bonus = 100;
-      setBonusPoints(prev => prev + bonus);
-    }
+    // Calculate Bonus using utility
+    const bonus = calculateBonusPoints(activeGuess, count);
+    setBonusPoints(prev => prev + bonus);
   };
 
   const submitGuess = () => {
