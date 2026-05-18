@@ -1,19 +1,38 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, Dimensions, SafeAreaView } from 'react-native';
+import { StyleSheet, View, Text, TouchableOpacity, Dimensions, SafeAreaView, ImageBackground } from 'react-native';
 import Matter from 'matter-js';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { createPhysicsEngine, spawnMarble } from '../physics/Engine';
 import { logTap } from '../lib/supabase';
 import * as Haptics from 'expo-haptics';
 import { BlurView } from 'expo-blur';
-import { Zap, Trophy, Users } from 'lucide-react-native';
+import { Zap, Users, Palette } from 'lucide-react-native';
 
 const { width, height } = Dimensions.get('window');
+
+const SKIN_CONFIG = {
+  granite: {
+    name: 'Classic Granite',
+    bg: require('../../assets/textures/granite.jpg'),
+    bowlColor: 'rgba(255, 255, 255, 0.15)',
+    marbleBase: '#6366F1',
+    boostColor: '#F59E0B',
+  },
+  obsidian: {
+    name: 'Deep Obsidian',
+    bg: null, // Fallback to color
+    bgColor: '#020617',
+    bowlColor: 'rgba(99, 102, 241, 0.1)',
+    marbleBase: '#10B981',
+    boostColor: '#EC4899',
+  }
+};
 
 export default function OnyxMarbles() {
   const [engineObj, setEngineObj] = useState<any>(null);
   const [marbles, setMarbles] = useState<any[]>([]);
   const [isBoostActive, setIsBoostActive] = useState(false);
+  const [currentSkin, setCurrentSkin] = useState<keyof typeof SKIN_CONFIG>('granite');
   const [onlineCount, setOnlineCount] = useState(1);
   
   const requestRef = useRef<number>();
@@ -35,12 +54,17 @@ export default function OnyxMarbles() {
   const handlePress = (evt: any) => {
     const { locationX, locationY } = evt.nativeEvent;
     
-    // 1. Silent Tap Map Logging
     logTap(locationX, locationY);
     
-    // 2. Physics Spawn
     if (engineObj) {
-      spawnMarble(engineObj.world, locationX, locationY, isBoostActive);
+      const skin = SKIN_CONFIG[currentSkin];
+      spawnMarble(
+        engineObj.world, 
+        locationX, 
+        locationY, 
+        isBoostActive ? skin.boostColor : skin.marbleBase,
+        isBoostActive
+      );
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
   };
@@ -50,79 +74,103 @@ export default function OnyxMarbles() {
     setIsBoostActive(!isBoostActive);
   };
 
+  const nextSkin = () => {
+    const skins = Object.keys(SKIN_CONFIG) as (keyof typeof SKIN_CONFIG)[];
+    const currentIndex = skins.indexOf(currentSkin);
+    setCurrentSkin(skins[(currentIndex + 1) % skins.length]);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+  };
+
+  const skin = SKIN_CONFIG[currentSkin];
+
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.title}>ONYX MARBLES</Text>
-        <View style={styles.onlineStatus}>
-          <Users size={16} color="#10B981" />
-          <Text style={styles.onlineText}>{onlineCount} Active</Text>
-        </View>
-      </View>
-
-      <TouchableOpacity 
-        activeOpacity={1} 
-        style={styles.gameArea} 
-        onPress={handlePress}
+      <ImageBackground 
+        source={skin.bg} 
+        style={[styles.background, { backgroundColor: skin.bgColor || '#0F172A' }]}
+        resizeMode="cover"
       >
-        {/* The Bowl Visual (Blurred/Refractive) */}
-        <View style={[styles.bowlVisual, { 
-          top: height * 0.6 - width * 0.4,
-          left: width * 0.1,
-          width: width * 0.8,
-          height: width * 0.8,
-        }]}>
-          <BlurView intensity={30} style={styles.glass} />
+        <View style={styles.header}>
+          <View>
+            <Text style={styles.title}>ONYX MARBLES</Text>
+            <Text style={styles.skinSub}>{skin.name}</Text>
+          </View>
+          <View style={styles.onlineStatus}>
+            <Users size={14} color="#10B981" />
+            <Text style={styles.onlineText}>{onlineCount}</Text>
+          </View>
         </View>
 
-        {/* Render Marbles */}
-        {marbles.map((m) => (
-          <View
-            key={m.id}
-            style={[
-              styles.marble,
-              {
-                left: m.position.x - m.circleRadius,
-                top: m.position.y - m.circleRadius,
-                width: m.circleRadius * 2,
-                height: m.circleRadius * 2,
-                borderRadius: m.circleRadius,
-                backgroundColor: m.render.fillStyle,
-                transform: [{ rotate: `${m.angle}rad` }]
-              }
-            ]}
-          />
-        ))}
-      </TouchableOpacity>
-
-      <View style={styles.footer}>
         <TouchableOpacity 
-          style={[styles.boostButton, isBoostActive && styles.boostActive]} 
-          onPress={toggleBoost}
+          activeOpacity={1} 
+          style={styles.gameArea} 
+          onPress={handlePress}
         >
-          <Zap size={24} color={isBoostActive ? "#000" : "#F59E0B"} />
-          <Text style={[styles.boostText, isBoostActive && styles.boostActiveText]}>
-            {isBoostActive ? "BOOST ACTIVE" : "AD BOOST"}
-          </Text>
+          {/* The Bowl Visual */}
+          <View style={[styles.bowlVisual, { 
+            top: height * 0.6 - width * 0.4,
+            left: width * 0.1,
+            width: width * 0.8,
+            height: width * 0.8,
+            backgroundColor: skin.bowlColor,
+          }]}>
+            <BlurView intensity={20} style={styles.glass} />
+          </View>
+
+          {/* Render Marbles */}
+          {marbles.map((m) => (
+            <View
+              key={m.id}
+              style={[
+                styles.marble,
+                {
+                  left: m.position.x - m.circleRadius,
+                  top: m.position.y - m.circleRadius,
+                  width: m.circleRadius * 2,
+                  height: m.circleRadius * 2,
+                  borderRadius: m.circleRadius,
+                  backgroundColor: m.render.fillStyle,
+                  transform: [{ rotate: `${m.angle}rad` }]
+                }
+              ]}
+            />
+          ))}
         </TouchableOpacity>
-      </View>
+
+        <View style={styles.controls}>
+          <TouchableOpacity style={styles.iconButton} onPress={nextSkin}>
+            <Palette size={24} color="#F8FAFC" />
+          </TouchableOpacity>
+          
+          <TouchableOpacity 
+            style={[styles.boostButton, isBoostActive && { backgroundColor: skin.boostColor }]} 
+            onPress={toggleBoost}
+          >
+            <Zap size={20} color={isBoostActive ? "#000" : skin.boostColor} />
+            <Text style={[styles.boostText, { color: isBoostActive ? "#000" : skin.boostColor }]}>
+              {isBoostActive ? "BOOST ACTIVE" : "AD BOOST"}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </ImageBackground>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0F172A' },
-  header: { padding: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  title: { color: '#F8FAFC', fontSize: 24, fontWeight: '900', letterSpacing: 2 },
-  onlineStatus: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1E293B', padding: 8, borderRadius: 20 },
-  onlineText: { color: '#10B981', marginLeft: 6, fontWeight: '700', fontSize: 12 },
-  gameArea: { flex: 1, position: 'relative' },
-  bowlVisual: { position: 'absolute', borderRadius: 200, overflow: 'hidden', borderWidth: 2, borderColor: 'rgba(255,255,255,0.1)' },
+  container: { flex: 1, backgroundColor: '#000' },
+  background: { flex: 1 },
+  header: { padding: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  title: { color: '#F8FAFC', fontSize: 20, fontWeight: '900', letterSpacing: 2 },
+  skinSub: { color: 'rgba(248, 250, 252, 0.6)', fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
+  onlineStatus: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(30, 41, 59, 0.8)', padding: 6, paddingHorizontal: 12, borderRadius: 20 },
+  onlineText: { color: '#10B981', marginLeft: 4, fontWeight: '800', fontSize: 12 },
+  gameArea: { flex: 1 },
+  bowlVisual: { position: 'absolute', borderRadius: 200, overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
   glass: { flex: 1 },
-  marble: { position: 'absolute', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' },
-  footer: { padding: 20, alignItems: 'center' },
-  boostButton: { flexDirection: 'row', backgroundColor: '#1E293B', padding: 16, borderRadius: 16, width: '100%', justifyContent: 'center', alignItems: 'center', borderSize: 1, borderColor: '#F59E0B' },
-  boostActive: { backgroundColor: '#F59E0B' },
-  boostText: { color: '#F59E0B', fontWeight: '800', marginLeft: 10, fontSize: 16 },
-  boostActiveText: { color: '#000' }
+  marble: { position: 'absolute', borderWidth: 0.5, borderColor: 'rgba(255,255,255,0.3)' },
+  controls: { padding: 20, flexDirection: 'row', gap: 12 },
+  iconButton: { backgroundColor: 'rgba(30, 41, 59, 0.8)', width: 56, height: 56, borderRadius: 28, justifyContent: 'center', alignItems: 'center' },
+  boostButton: { flex: 1, flexDirection: 'row', backgroundColor: 'rgba(30, 41, 59, 0.8)', padding: 16, borderRadius: 28, justifyContent: 'center', alignItems: 'center', borderSize: 1, borderColor: 'rgba(255,255,255,0.1)' },
+  boostText: { fontWeight: '800', marginLeft: 8, fontSize: 14 }
 });
