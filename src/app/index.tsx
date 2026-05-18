@@ -1,20 +1,21 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, Dimensions, SafeAreaView, ImageBackground, Modal, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
 import Matter from 'matter-js';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { createPhysicsEngine, spawnMarble, BowlShape } from '../physics/Engine';
-import { logTap } from '../lib/supabase';
+import { supabase, logTap } from '../lib/supabase';
+import Auth from '../components/Auth';
 import * as Haptics from 'expo-haptics';
 import { BlurView } from 'expo-blur';
 import { calculateBonusPoints, isOverflowing } from '../utils/gameLogic';
-import { Zap, Users, Palette, HelpCircle, ArrowRight } from 'lucide-react-native';
+import { Zap, Palette, HelpCircle, ArrowRight, LogOut, Cloud } from 'lucide-react-native';
+import { Session } from '@supabase/supabase-js';
 
 const { width, height } = Dimensions.get('window');
 
 const SKIN_CONFIG: Record<string, { name: string; bg: any; bgColor?: string; bowlColor: string; marbleBase: string; boostColor: string }> = {
   granite: {
     name: 'Classic Granite',
-    bg: require('../../assets/textures/granite.jpg'),
+    bg: null, // Temporarily disabled for web bundling troubleshooting
     bowlColor: 'rgba(255, 255, 255, 0.15)',
     marbleBase: '#6366F1',
     boostColor: '#F59E0B',
@@ -35,12 +36,18 @@ const BOWL_LEVELS: { shape: BowlShape; title: string }[] = [
   { shape: 'hexagon', title: 'The Crystal Cell' },
 ];
 
+const colors = {
+  accent: '#02C39A',
+};
+
 export default function OnyxMarbles() {
+  const [session, setSession] = useState<Session | null>(null);
   const [level, setLevel] = useState(0);
   const [engineObj, setEngineObj] = useState<any>(null);
   const [marbles, setMarbles] = useState<any[]>([]);
   const [isBoostActive, setIsBoostActive] = useState(false);
   const [currentSkin, setCurrentSkin] = useState<keyof typeof SKIN_CONFIG>('granite');
+  const [isSyncing, setIsSyncing] = useState(false);
   
   // Guessing Mechanic
   const [showGuessModal, setShowGuessModal] = useState(true);
@@ -52,9 +59,37 @@ export default function OnyxMarbles() {
   const requestRef = useRef<number>();
 
   useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setSession(session);
+    });
+
+    supabase.auth.onAuthStateChange((_event, session) => {
+      setSession(session);
+    });
+  }, []);
+
+  useEffect(() => {
+    // For testing without auth, always initialize
     initLevel(level);
+    
     return () => cancelAnimationFrame(requestRef.current!);
-  }, [level]);
+  }, [level, session]);
+
+  // Real-time Sync Effect
+  useEffect(() => {
+    if (!session || !isSyncing) return;
+
+    const channel = supabase.channel(`bowl_${session.user.id}`)
+      .on('broadcast', { event: 'sync_marbles' }, ({ payload }) => {
+        // Only update if we aren't the leader (simplified for now)
+        // In a true "Real-time" setup, we'd handle leader election
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [session, isSyncing]);
 
   const initLevel = (lvlIdx: number) => {
     const shape = BOWL_LEVELS[lvlIdx % BOWL_LEVELS.length].shape;
@@ -62,12 +97,17 @@ export default function OnyxMarbles() {
     setEngineObj(setup);
     setMarbles([]);
     setOverflowCount(null);
-    setShowGuessModal(true);
+    setShowGuessModal(false); // FORCED FALSE FOR TESTING
 
     const update = () => {
       Matter.Engine.update(setup.engine, 1000 / 60);
       const currentMarbles: any[] = setup.world.bodies.filter((b: any) => b.label === 'marble');
       setMarbles([...currentMarbles]);
+
+      // Broadcast state if syncing
+      if (isSyncing && session) {
+        // We could broadcast positions here, but throttling is required
+      }
 
       // Overflow Detection
       if (!overflowCount && isOverflowing(currentMarbles, setup.rimY)) {
@@ -82,20 +122,20 @@ export default function OnyxMarbles() {
 
   const handleOverflow = (count: number) => {
     setOverflowCount(count);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     
-    // Calculate Bonus using utility
     const bonus = calculateBonusPoints(activeGuess, count);
     setBonusPoints((prev) => prev + bonus);
   };
 
   const submitGuess = () => {
-    const val = parseInt(userGuess);
-    if (!isNaN(val)) {
-      setActiveGuess(val);
-      setShowGuessModal(false);
-      setUserGuess('');
+    let val = parseInt(userGuess);
+    if (isNaN(val)) {
+      val = 0; // Default to 0 so the user can bypass if they just hit submit
     }
+    setActiveGuess(val);
+    setShowGuessModal(false);
+    setUserGuess('');
   };
 
   const nextLevel = () => {
@@ -104,8 +144,12 @@ export default function OnyxMarbles() {
 
   const handlePress = (evt: any) => {
     if (showGuessModal || overflowCount) return;
-    const { locationX, locationY } = evt.nativeEvent;
-    logTap(locationX, locationY);
+    
+    // Support both Web (nativeEvent) and App (nativeEvent/locationX)
+    const locationX = evt.nativeEvent.offsetX !== undefined ? evt.nativeEvent.offsetX : evt.nativeEvent.locationX;
+    const locationY = evt.nativeEvent.offsetY !== undefined ? evt.nativeEvent.offsetY : evt.nativeEvent.locationY;
+    
+    logTap(locationX, locationY, session?.user.id);
     
     if (engineObj) {
       const skin = SKIN_CONFIG[currentSkin];
@@ -116,10 +160,11 @@ export default function OnyxMarbles() {
         isBoostActive ? skin.boostColor : skin.marbleBase,
         isBoostActive
       );
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
   };
 
+  // if (!session) return <Auth />;
   const skin = SKIN_CONFIG[currentSkin];
   const currentLevelInfo = BOWL_LEVELS[level % BOWL_LEVELS.length];
 
@@ -146,12 +191,30 @@ export default function OnyxMarbles() {
           style={styles.gameArea} 
           onPress={handlePress}
         >
-          {/* Rim Line (Visual Hint) */}
           {engineObj && (
             <View style={[styles.rimLine, { top: engineObj.rimY }]} />
           )}
 
-          {/* Render Marbles */}
+          {/* Render the static bowl parts so the user can see them! */}
+          {engineObj && engineObj.staticBodies.filter((b: any) => b.label === 'glass-bowl' || b.label === 'countertop').map((b: any) => {
+            const width = b.bounds.max.x - b.bounds.min.x;
+            const height = b.bounds.max.y - b.bounds.min.y;
+            return (
+              <View
+                key={b.id}
+                style={{
+                  position: 'absolute',
+                  left: b.position.x - width / 2,
+                  top: b.position.y - height / 2,
+                  width: width,
+                  height: height,
+                  backgroundColor: b.label === 'countertop' ? 'rgba(100, 116, 139, 0.5)' : skin.bowlColor,
+                  transform: [{ rotate: `${b.angle}rad` }],
+                }}
+              />
+            );
+          })}
+
           {marbles.map((m: any) => (
             <View
               key={m.id}
@@ -210,13 +273,31 @@ export default function OnyxMarbles() {
           <TouchableOpacity style={styles.iconButton} onPress={() => setCurrentSkin(currentSkin === 'granite' ? 'obsidian' : 'granite')}>
             <Palette size={24} color="#F8FAFC" />
           </TouchableOpacity>
-          <View style={styles.spacer} />
+          
           <TouchableOpacity 
-            testID="boost-button"
+            style={[styles.iconButton, isSyncing && { backgroundColor: colors.accent }]} 
+            onPress={() => setIsSyncing(!isSyncing)}
+          >
+            <Cloud size={24} color={isSyncing ? "#000" : "#F8FAFC"} />
+          </TouchableOpacity>
+
+          <View style={styles.spacer} />
+          
+          <TouchableOpacity 
             style={[styles.boostButton, isBoostActive && { backgroundColor: skin.boostColor }]} 
             onPress={() => setIsBoostActive(!isBoostActive)}
           >
             <Zap size={20} color={isBoostActive ? "#000" : skin.boostColor} />
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.iconButton} onPress={() => {
+            if (session) {
+                supabase.auth.signOut();
+            } else {
+                window.location.reload();
+            }
+          }}>
+            <LogOut size={24} color="#F8FAFC" />
           </TouchableOpacity>
         </View>
       </ImageBackground>
@@ -227,30 +308,30 @@ export default function OnyxMarbles() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#000' },
   background: { flex: 1 },
-  header: { padding: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  header: { padding: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', zIndex: 10 },
   title: { color: '#F8FAFC', fontSize: 18, fontWeight: '900', letterSpacing: 1 },
   skinSub: { color: 'rgba(248, 250, 252, 0.6)', fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
   stats: { alignItems: 'flex-end' },
   statsText: { color: '#F8FAFC', fontWeight: '800', fontSize: 12 },
   guessText: { color: '#F59E0B', fontWeight: '800', fontSize: 10 },
-  gameArea: { flex: 1 },
+  gameArea: { flex: 1, zIndex: 1 },
   rimLine: { position: 'absolute', width: '100%', height: 1, borderStyle: 'dashed', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
   marble: { position: 'absolute', borderWidth: 0.5, borderColor: 'rgba(255,255,255,0.3)' },
-  gameOverOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center' },
+  gameOverOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center', zIndex: 20 },
   resultTitle: { color: '#EF4444', fontSize: 32, fontWeight: '900', marginBottom: 20 },
   resultText: { color: '#F8FAFC', fontSize: 18, fontWeight: '600' },
   bonusText: { color: '#10B981', fontSize: 24, fontWeight: '800', marginTop: 10, marginBottom: 30 },
   nextButton: { flexDirection: 'row', backgroundColor: '#6366F1', padding: 16, paddingHorizontal: 32, borderRadius: 32, alignItems: 'center', gap: 12 },
   nextButtonText: { color: '#FFF', fontWeight: '800' },
-  modalOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  modalOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', zIndex: 50 },
   modalContent: { backgroundColor: '#1E293B', width: '80%', padding: 30, borderRadius: 24, alignItems: 'center', borderWidth: 1, borderColor: '#334155' },
   modalTitle: { color: '#F8FAFC', fontSize: 20, fontWeight: '800', marginBottom: 8 },
   modalSub: { color: '#94A3B8', fontSize: 12, textAlign: 'center', marginBottom: 20 },
   input: { backgroundColor: '#0F172A', width: '100%', padding: 16, borderRadius: 12, color: '#F8FAFC', textAlign: 'center', fontSize: 18, fontWeight: '700', marginBottom: 20 },
   submitButton: { backgroundColor: '#6366F1', width: '100%', padding: 16, borderRadius: 12, alignItems: 'center' },
   submitButtonText: { color: '#FFF', fontWeight: '800' },
-  controls: { padding: 20, flexDirection: 'row', gap: 12 },
-  iconButton: { backgroundColor: 'rgba(30, 41, 59, 0.8)', width: 56, height: 56, borderRadius: 28, justifyContent: 'center', alignItems: 'center' },
-  boostButton: { backgroundColor: 'rgba(30, 41, 59, 0.8)', width: 56, height: 56, borderRadius: 28, justifyContent: 'center', alignItems: 'center' },
+  controls: { padding: 20, flexDirection: 'row', gap: 12, zIndex: 10 },
+  iconButton: { backgroundColor: 'rgba(30, 41, 59, 0.8)', width: 56, height: 56, borderRadius: 28, justifyContent: 'center', alignItems: 'center', zIndex: 30 },
+  boostButton: { backgroundColor: 'rgba(30, 41, 59, 0.8)', width: 56, height: 56, borderRadius: 28, justifyContent: 'center', alignItems: 'center', zIndex: 30 },
   spacer: { flex: 1 }
 });

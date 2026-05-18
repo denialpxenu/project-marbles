@@ -5,7 +5,7 @@ const { width, height } = Dimensions.get('window');
 
 export type BowlShape = 'circle' | 'square' | 'hexagon' | 'irregular';
 
-export const createPhysicsEngine = (shape: BowlShape = 'circle') => {
+export const createPhysicsEngine = (width: number, height: number, shape: BowlShape = 'circle') => {
   const engine = Matter.Engine.create();
   const world = engine.world;
   world.gravity.y = 1.4;
@@ -13,7 +13,8 @@ export const createPhysicsEngine = (shape: BowlShape = 'circle') => {
   const floor = Matter.Bodies.rectangle(width / 2, height, width, 40, {
     isStatic: true,
     friction: 0.5,
-    label: 'countertop'
+    label: 'countertop',
+    render: { fillStyle: '#334155' } // Store color in body for rendering
   });
 
   const bowlParts = [];
@@ -46,7 +47,7 @@ export const createPhysicsEngine = (shape: BowlShape = 'circle') => {
     bowlParts.push(Matter.Bodies.rectangle(centerX + radius, centerY, 20, radius * 2, { isStatic: true, label: 'glass-bowl' }));
   } else if (shape === 'hexagon') {
     const segments = 6;
-    for (let i = 0; i < 4; i++) { // Only half hexagon (bottom half)
+    for (let i = 0; i < 4; i++) { 
       const angle = Math.PI + (i / 3) * Math.PI;
       const x = centerX + Math.cos(angle) * radius;
       const y = centerY + Math.sin(angle) * radius;
@@ -62,7 +63,7 @@ export const createPhysicsEngine = (shape: BowlShape = 'circle') => {
 
   Matter.World.add(world, [floor, ...bowlParts]);
 
-  return { engine, world, centerX, centerY, radius, rimY: centerY - radius * 0.8 };
+  return { engine, world, centerX, centerY, radius, rimY: centerY - radius * 0.8, staticBodies: [floor, ...bowlParts] };
 };
 
 export const spawnMarble = (world: Matter.World, x: number, y: number, color: string, isBoosted: boolean = false) => {
