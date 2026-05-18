@@ -1,0 +1,59 @@
+name: Onyx Marbles Pipeline
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          
+      - name: Install
+        run: npm install --legacy-peer-deps
+        
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build APK
+        run: |
+          npx expo prebuild --platform android
+          cd android && ./gradlew assembleRelease
+        
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: onyx-marbles-release
+          path: android/app/build/outputs/apk/release/*.apk
+
+  build-web:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        
+      - name: Install
+        run: npm install --legacy-peer-deps
+        
+      - name: Build Web
+        run: npx expo export --platform web
+        
+      - name: Upload Web
+        uses: actions/upload-artifact@v4
+        with:
+          name: onyx-marbles-web
+          path: dist/
