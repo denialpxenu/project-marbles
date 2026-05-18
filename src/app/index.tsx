@@ -6,7 +6,7 @@ import { createPhysicsEngine, spawnMarble, BowlShape } from '../physics/Engine';
 import { logTap } from '../lib/supabase';
 import * as Haptics from 'expo-haptics';
 import { BlurView } from 'expo-blur';
-import { calculateBonusPoints } from '../utils/gameLogic';
+import { calculateBonusPoints, isOverflowing } from '../utils/gameLogic';
 import { Zap, Users, Palette, HelpCircle, ArrowRight } from 'lucide-react-native';
 
 const { width, height } = Dimensions.get('window');
@@ -66,12 +66,11 @@ export default function OnyxMarbles() {
 
     const update = () => {
       Matter.Engine.update(setup.engine, 1000 / 60);
-      const currentMarbles = setup.world.bodies.filter(b => b.label === 'marble');
+      const currentMarbles: any[] = setup.world.bodies.filter((b: any) => b.label === 'marble');
       setMarbles([...currentMarbles]);
 
       // Overflow Detection
-      const overflowed = currentMarbles.find(m => m.position.y < setup.rimY);
-      if (overflowed && !overflowCount) {
+      if (!overflowCount && isOverflowing(currentMarbles, setup.rimY)) {
         handleOverflow(currentMarbles.length);
       }
 
@@ -87,7 +86,7 @@ export default function OnyxMarbles() {
     
     // Calculate Bonus using utility
     const bonus = calculateBonusPoints(activeGuess, count);
-    setBonusPoints(prev => prev + bonus);
+    setBonusPoints((prev) => prev + bonus);
   };
 
   const submitGuess = () => {
@@ -100,7 +99,7 @@ export default function OnyxMarbles() {
   };
 
   const nextLevel = () => {
-    setLevel(prev => prev + 1);
+    setLevel((prev) => prev + 1);
   };
 
   const handlePress = (evt: any) => {
@@ -153,7 +152,7 @@ export default function OnyxMarbles() {
           )}
 
           {/* Render Marbles */}
-          {marbles.map((m) => (
+          {marbles.map((m: any) => (
             <View
               key={m.id}
               style={[
@@ -213,6 +212,7 @@ export default function OnyxMarbles() {
           </TouchableOpacity>
           <View style={styles.spacer} />
           <TouchableOpacity 
+            testID="boost-button"
             style={[styles.boostButton, isBoostActive && { backgroundColor: skin.boostColor }]} 
             onPress={() => setIsBoostActive(!isBoostActive)}
           >

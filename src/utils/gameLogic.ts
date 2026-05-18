@@ -6,3 +6,7 @@ export const calculateBonusPoints = (guess: number | null, actual: number): numb
   if (diff <= 10) return 100;
   return 0;
 };
+
+export const isOverflowing = (marbles: { position: { y: number } }[], rimY: number): boolean => {
+  return marbles.some(m => m.position.y < rimY);
+};

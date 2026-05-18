@@ -10,48 +10,42 @@
 - **Multiplayer:** `Supabase Realtime` for cross-device state syncing.
 - **Visuals:** High-resolution textures for the kitchen counter and glassmorphism for the bowl.
 
+## Development Methodology: Strict TDD
+**The Iron Law:** No production code without a failing test first.
+All future features must follow the Red-Green-Refactor cycle:
+1. **RED:** Write a test for the desired behavior and verify it fails.
+2. **GREEN:** Write the minimal code required to make the test pass.
+3. **REFACTOR:** Clean up the code while keeping the tests green.
+
 ---
 
 ### Task 1: Project Initialization & Scaffolding [COMPLETED]
-- Base Expo project created.
-- Core libraries installed (Matter.js, Supabase, Haptics, AV).
-- GitHub Repo Initialized: `denialpxenu/project-marbles`.
-
 ### Task 2: Matter.js Physics Engine Setup [COMPLETED]
-- Gravity world established.
-- Semi-circular bowl boundaries defined.
+### Task 3: High-Fidelity Visuals (The Counter & Skins) [COMPLETED]
+### Task 4: Level Progression (Shapes & Overflow) [COMPLETED]
 
-### Task 3: High-Fidelity Visuals (The Counter & Skins)
-**Objective:** Implement the granite background and a flexible skin-switching system for monetization.
-**Files:**
-- Modify: `src/app/index.tsx`
-- Implementation: Use `ImageBackground` for the counter. Define a `SKINS` constant with 'Granite' as the default. Create a UI selector to switch skins.
+### Task 5: Expand UI & Integration Tests [IN PROGRESS]
+- Integrated Jest and React Native Testing Library.
+- Abstracted and unit-tested core game logic (`calculateBonusPoints`, `isOverflowing`).
+- Mandated TDD for all future features.
+- [wip] Comprehensive component tests for `OnyxMarbles`.
 
-### Task 4: Level Progression (Shapes & Overflow)
-**Objective:** Implement multi-shape bowls (Circle, Square, Hexagon) and the "Guess the Count" bonus mechanic.
-**Files:**
-- Modify: `src/physics/Engine.ts` (Add shape generation for square/hex/irregular bowls).
-- Modify: `src/app/index.tsx` (Add overflow detection and guessing UI).
-- Implementation: Level increases upon overflow. User inputs a guess at level start; bonus awarded based on proximity to final count.
-
-### Task 5: The Marble Progression (Realistic -> Upgraded)
+### Task 6: The Marble Progression (Realistic -> Upgraded)
 **Objective:** Add tiers for marbles: Realistic (Glass/Steel), Industrial (Copper/Rubber), and Elemental (Fire/Onyx).
-**Files:**
-- Modify: `src/physics/Engine.ts`
-- Implementation: Update `spawnMarble` to accept a `Tier` parameter that modifies restitution and density.
+**Workflow:** Apply TDD to the tier logic and physics parameters.
 
-### Task 6: Multiplayer Sync & Tap Analytics
+### Task 7: Multiplayer Sync & Tap Analytics
 **Objective:** Integrate Supabase for real-time multiplayer drops and "Heatmap" coordinate logging.
 **Files:**
 - Create: `src/lib/supabase.ts`
 - Implementation: Broadcast drop events and `INSERT` tap coordinates to `onyx_tap_analytics`.
 
-### Task 7: Admin Heatmap Overlay
+### Task 8: Admin Heatmap Overlay
 **Objective:** Build a hidden "Admin Mode" that overlays the Tap Heatmap retrieved from Supabase.
 **Files:**
 - Create: `src/components/AdminHeatmap.tsx`
-- Implementation: Render a semi-transparent coordinate map visible only to the Orchestrator.
 
-### Task 8: Build & Deployment [IN PROGRESS]
+### Task 9: Build & Deployment [IN PROGRESS]
 - GitHub Actions pipeline for Android APK.
 - Web export for game hosting.
+- **Verification:** Ensure `npm test` blocks deployment on failure.

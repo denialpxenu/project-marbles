@@ -1,4 +1,4 @@
-import { calculateBonusPoints } from './gameLogic';
+import { calculateBonusPoints, isOverflowing } from './gameLogic';
 
 describe('calculateBonusPoints', () => {
   it('returns 1000 for a perfect guess', () => {
@@ -21,5 +21,19 @@ describe('calculateBonusPoints', () => {
 
   it('returns 0 if no guess is made', () => {
     expect(calculateBonusPoints(null, 50)).toBe(0);
+  });
+});
+
+describe('isOverflowing', () => {
+  it('returns true if any marble is above the rim', () => {
+    const marbles = [{ position: { y: 100 } }, { position: { y: 50 } }];
+    const rimY = 60;
+    expect(isOverflowing(marbles, rimY)).toBe(true);
+  });
+
+  it('returns false if all marbles are below the rim', () => {
+    const marbles = [{ position: { y: 100 } }, { position: { y: 80 } }];
+    const rimY = 60;
+    expect(isOverflowing(marbles, rimY)).toBe(false);
   });
 });
