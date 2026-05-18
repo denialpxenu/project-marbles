@@ -27,24 +27,31 @@
 - Modify: `src/app/index.tsx`
 - Implementation: Use `ImageBackground` for the counter. Define a `SKINS` constant with 'Granite' as the default. Create a UI selector to switch skins.
 
-### Task 4: The Marble Progression (Realistic -> Upgraded)
+### Task 4: Level Progression (Shapes & Overflow)
+**Objective:** Implement multi-shape bowls (Circle, Square, Hexagon) and the "Guess the Count" bonus mechanic.
+**Files:**
+- Modify: `src/physics/Engine.ts` (Add shape generation for square/hex/irregular bowls).
+- Modify: `src/app/index.tsx` (Add overflow detection and guessing UI).
+- Implementation: Level increases upon overflow. User inputs a guess at level start; bonus awarded based on proximity to final count.
+
+### Task 5: The Marble Progression (Realistic -> Upgraded)
 **Objective:** Add tiers for marbles: Realistic (Glass/Steel), Industrial (Copper/Rubber), and Elemental (Fire/Onyx).
 **Files:**
 - Modify: `src/physics/Engine.ts`
 - Implementation: Update `spawnMarble` to accept a `Tier` parameter that modifies restitution and density.
 
-### Task 5: Multiplayer Sync & Tap Analytics
+### Task 6: Multiplayer Sync & Tap Analytics
 **Objective:** Integrate Supabase for real-time multiplayer drops and "Heatmap" coordinate logging.
 **Files:**
 - Create: `src/lib/supabase.ts`
 - Implementation: Broadcast drop events and `INSERT` tap coordinates to `onyx_tap_analytics`.
 
-### Task 6: Admin Heatmap Overlay
+### Task 7: Admin Heatmap Overlay
 **Objective:** Build a hidden "Admin Mode" that overlays the Tap Heatmap retrieved from Supabase.
 **Files:**
 - Create: `src/components/AdminHeatmap.tsx`
 - Implementation: Render a semi-transparent coordinate map visible only to the Orchestrator.
 
-### Task 7: Build & Deployment [IN PROGRESS]
+### Task 8: Build & Deployment [IN PROGRESS]
 - GitHub Actions pipeline for Android APK.
 - Web export for game hosting.

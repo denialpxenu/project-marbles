@@ -18,7 +18,7 @@ jobs:
           cache: 'npm'
           
       - name: Install
-        run: npm install --legacy-peer-deps
+        run: npm install --legacy-peer-deps --no-audit --no-fund
         
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -31,7 +31,7 @@ jobs:
 
       - name: Build APK
         run: |
-          npx expo prebuild --platform android
+          npx expo prebuild --platform android --no-install
           cd android && ./gradlew assembleRelease
         
       - name: Upload APK
