@@ -67,7 +67,24 @@ export const createPhysicsEngine = (
 
   Matter.World.add(world, [floor, ...bowlParts]);
 
-  return { engine, world, centerX, centerY, radius, rimY: centerY - 10, staticBodies: [floor, ...bowlParts] };
+  // Describe the continuous arc so the render layer can draw it smoothly.
+  // Bowl opens upward: visual arc spans [0, π] from left rim → bottom → right rim.
+  const topRimX = centerX - radius;   // left edge
+  const botY = centerY + radius;      // bottommost point
+  const botRimX = centerX + radius;   // right edge
+  const depth = radius - 15;          // visual depth of the glass pool
+  const rimDepth = 4;                   // how deep the fill goes below the rim line
+
+  return {
+    engine,
+    world,
+    centerX,
+    centerY,
+    radius,
+    rimY: centerY - 10,
+    staticBodies: [floor, ...bowlParts],
+    bowlArcInfo: { topRimX, botY, botRimX, depth, rimDepth, centerY }
+  };
 };
 
 export const spawnMarble = (world: Matter.World, x: number, y: number, color: string, isBoosted: boolean = false) => {

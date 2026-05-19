@@ -3,6 +3,7 @@ import { StyleSheet, View, Text, TouchableOpacity, Dimensions, ImageBackground, 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Matter from 'matter-js';
 import { createPhysicsEngine, spawnMarble, BowlShape } from '../physics/Engine';
+import SmoothBowl from '../components/SmoothBowl';
 import { supabase, logTap } from '../lib/supabase';
 import Auth from '../components/Auth';
 import * as Haptics from 'expo-haptics';
@@ -10,6 +11,7 @@ import { BlurView } from 'expo-blur';
 import { calculateBonusPoints, isOverflowing } from '../utils/gameLogic';
 import { Zap, Palette, HelpCircle, ArrowRight, LogOut, Cloud } from 'lucide-react-native';
 import { Session } from '@supabase/supabase-js';
+import { Svg, Path } from 'react-native-svg';
 
 const { width, height } = Dimensions.get('window');
 
@@ -39,6 +41,10 @@ const BOWL_LEVELS: { shape: BowlShape; title: string }[] = [
 
 const colors = {
   accent: '#02C39A',
+  glass: '#67E8F9',
+  glassFill: 'rgba(103, 232, 249, 0.15)',
+  glassStroke: 'rgba(103, 232, 249, 0.8)',
+  glassInner: 'rgba(103, 232, 249, 0.06)',
 };
 
 /** Pure helper: count marbles inside the bowl. Does not mutate the bodies. */
@@ -239,38 +245,18 @@ export default function OnyxMarbles() {
             <View style={[styles.rimLine, { top: engineObj.rimY, pointerEvents: 'none' }]} />
           )}
 
-          {/* Render the static bowl parts so the user can see them! */}
-          {engineObj && engineObj.staticBodies.filter((b: any) => b.label === 'glass-bowl' || b.label === 'countertop').map((b: any) => {
-            const w = b.plugin?.w ?? (b.bounds.max.x - b.bounds.min.x);
-            const h = b.plugin?.h ?? (b.bounds.max.y - b.bounds.min.y);
-            const isBowl = b.label === 'glass-bowl';
-            return (
-              <View
-                key={b.id}
-                style={{
-                  pointerEvents: 'none',
-                  position: 'absolute',
-                  left: b.position.x - w / 2,
-                  top: b.position.y - h / 2,
-                  width: w,
-                  height: h,
-                  backgroundColor: isBowl ? '#22D3EE' : '#64748B',
-                  borderWidth: 2,
-                  borderColor: isBowl ? '#0E7490' : '#1E293B',
-                  transform: [{ rotate: `${b.angle}rad` }],
-                  zIndex: 5,
-                }}
-              />
-            );
-          })}
-
-          {/* DEBUG: confirm bowl bodies exist */}
+          {/* Smooth glass bowl - replaces the 32-segment rectangles for clean rendering.
+              Physics bodies remain discretized in the engine for proper collision detection. */}
           {engineObj && (
-            <View style={{ position: 'absolute', top: 5, left: 5, backgroundColor: 'rgba(0,0,0,0.7)', padding: 4, zIndex: 100 }}>
-              <Text style={{ color: '#fff', fontSize: 10 }}>
-                Bowl parts: {engineObj.staticBodies.filter((b: any) => b.label === 'glass-bowl').length} | RimY: {Math.round(engineObj.rimY)}
-              </Text>
-            </View>
+            <SmoothBowl
+              centerX={engineObj.centerX}
+              centerY={engineObj.centerY}
+              radius={engineObj.radius}
+              rimY={engineObj.rimY}
+              depth={engineObj.bowlArcInfo.depth}
+              bowlFill={colors.glassFill}
+              bowlStroke={colors.glassStroke}
+            />
           )}
 
           {marbles.map((m: any) => (
