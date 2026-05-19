@@ -1,11 +1,15 @@
 import Matter from 'matter-js';
 import { Dimensions } from 'react-native';
 
-const { width, height } = Dimensions.get('window');
+const screen = Dimensions.get('window');
 
 export type BowlShape = 'circle' | 'square' | 'hexagon' | 'irregular';
 
-export const createPhysicsEngine = (shape: BowlShape = 'circle') => {
+export const createPhysicsEngine = (
+  shape: BowlShape = 'circle',
+  width: number = screen.width,
+  height: number = screen.height,
+) => {
   const engine = Matter.Engine.create();
   const world = engine.world;
   world.gravity.y = 1.4;
@@ -19,8 +23,10 @@ export const createPhysicsEngine = (shape: BowlShape = 'circle') => {
 
   const bowlParts: Matter.Body[] = [];
   const centerX = width / 2;
-  const centerY = height * 0.6;
-  const radius = width * 0.42;
+  // Bowl is a half-circle opening upward. centerY is the rim line; bowl extends DOWN by `radius`.
+  // Reserve ~120pt at the bottom for the boost button + safe area, so bowl bottom = centerY + radius < height - 120.
+  const radius = Math.min(width * 0.38, (height - 240) * 0.4);
+  const centerY = height - 120 - radius;
 
   if (shape === 'circle') {
     const segments = 32;

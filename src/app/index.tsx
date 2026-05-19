@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, Dimensions, SafeAreaView, ImageBackground, Modal, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
+import { StyleSheet, View, Text, TouchableOpacity, Dimensions, ImageBackground, Modal, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import Matter from 'matter-js';
 import { createPhysicsEngine, spawnMarble, BowlShape } from '../physics/Engine';
 import { supabase, logTap } from '../lib/supabase';
@@ -40,6 +41,19 @@ const colors = {
   accent: '#02C39A',
 };
 
+/** Pure helper: count marbles inside the bowl. Does not mutate the bodies. */
+function countInBowl(marbles: any[], centerX: number, centerY: number, radius: number): number {
+  const r2 = radius * radius * 1.05;
+  let count = 0;
+  for (const m of marbles) {
+    if (m.position.y < centerY) continue;
+    const dx = m.position.x - centerX;
+    const dy = m.position.y - centerY;
+    if (dx * dx + dy * dy <= r2) count++;
+  }
+  return count;
+}
+
 export default function OnyxMarbles() {
   const [session, setSession] = useState<Session | null>(null);
   const [level, setLevel] = useState(0);
@@ -56,6 +70,8 @@ export default function OnyxMarbles() {
   const [overflowCount, setOverflowCount] = useState<number | null>(null);
   const [bonusPoints, setBonusPoints] = useState(0);
 
+  const [gameArea, setGameArea] = useState<{ width: number; height: number } | null>(null);
+
   const requestRef = useRef<number>();
 
   useEffect(() => {
@@ -69,11 +85,13 @@ export default function OnyxMarbles() {
   }, []);
 
   useEffect(() => {
-    // For testing without auth, always initialize
+    // Wait until the game area has been measured so the bowl is sized to fit
+    // the actual visible region (below the safe-area header, above the boost button).
+    if (!gameArea) return;
     initLevel(level);
-    
+
     return () => cancelAnimationFrame(requestRef.current!);
-  }, [level, session]);
+  }, [level, session, gameArea]);
 
   // Real-time Sync Effect
   useEffect(() => {
@@ -92,8 +110,9 @@ export default function OnyxMarbles() {
   }, [session, isSyncing]);
 
   const initLevel = (lvlIdx: number) => {
+    if (!gameArea) return;
     const shape = BOWL_LEVELS[lvlIdx % BOWL_LEVELS.length].shape;
-    const setup = createPhysicsEngine(shape);
+    const setup = createPhysicsEngine(shape, gameArea.width, gameArea.height);
     setEngineObj(setup);
     setMarbles([]);
     setOverflowCount(null);
@@ -101,8 +120,8 @@ export default function OnyxMarbles() {
 
     const update = () => {
       Matter.Engine.update(setup.engine, 1000 / 60);
-      const currentMarbles: any[] = setup.world.bodies.filter((b: any) => b.label === 'marble');
-      setMarbles([...currentMarbles]);
+      const allMarbles: any[] = setup.world.bodies.filter((b: any) => b.label === 'marble');
+      setMarbles(allMarbles);
 
       // Broadcast state if syncing
       if (isSyncing && session) {
@@ -110,8 +129,9 @@ export default function OnyxMarbles() {
       }
 
       // Overflow Detection
-      if (!overflowCount && isOverflowing(currentMarbles, setup.rimY)) {
-        handleOverflow(currentMarbles.length);
+      if (!overflowCount && isOverflowing(allMarbles, setup.rimY, setup.centerX, setup.radius)) {
+        const inBowlCount = countInBowl(allMarbles, setup.centerX, setup.centerY, setup.radius);
+        handleOverflow(inBowlCount);
       }
 
       requestRef.current = requestAnimationFrame(update);
@@ -144,19 +164,33 @@ export default function OnyxMarbles() {
 
   const handlePress = (evt: any) => {
     if (showGuessModal || overflowCount) return;
-    
-    // Support both Web (nativeEvent) and App (nativeEvent/locationX)
-    const locationX = evt.nativeEvent.offsetX !== undefined ? evt.nativeEvent.offsetX : evt.nativeEvent.locationX;
-    const locationY = evt.nativeEvent.offsetY !== undefined ? evt.nativeEvent.offsetY : evt.nativeEvent.locationY;
-    
+
+    // Support both Web (nativeEvent) and App (nativeEvent/locationX).
+    // CRITICAL: RN recycles the SyntheticEvent after onPress fires, so by the
+    // time this handler runs on rapid taps, locationX/Y are zeroed out — not
+    // undefined. That's why a `?? fallback` doesn't catch it. We have to:
+    //   (a) use onPressIn (fires immediately on touch-down, before recycling)
+    //   (b) reject any tap that came back at (0, 0) as a recycled event
+    const ne = evt.nativeEvent;
+    const rawX = ne.offsetX ?? ne.locationX ?? ne.pageX;
+    const rawY = ne.offsetY ?? ne.locationY ?? ne.pageY;
+    if (!Number.isFinite(rawX) || !Number.isFinite(rawY)) return;
+    // Reject coordinates within 10px of the origin — no real human taps the
+    // literal top-left pixel; this is a recycled-event artifact.
+    if (rawX < 10 && rawY < 10) return;
+    const locationX = rawX as number;
+    const locationY = rawY as number;
+
     logTap(locationX, locationY, session?.user.id);
-    
+
     if (engineObj) {
       const skin = SKIN_CONFIG[currentSkin];
+      // Tiny jitter so rapid taps on the same spot don't form a perfect tower.
+      const jitter = (Math.random() - 0.5) * 6;
       spawnMarble(
-        engineObj.world, 
-        locationX, 
-        locationY, 
+        engineObj.world,
+        locationX + jitter,
+        locationY,
         isBoostActive ? skin.boostColor : skin.marbleBase,
         isBoostActive
       );
@@ -169,7 +203,7 @@ export default function OnyxMarbles() {
   const currentLevelInfo = BOWL_LEVELS[level % BOWL_LEVELS.length];
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <ImageBackground 
         source={skin.bg} 
         style={[styles.background, { backgroundColor: skin.bgColor || '#0F172A' }]}
@@ -181,18 +215,28 @@ export default function OnyxMarbles() {
             <Text style={styles.skinSub}>LEVEL {level + 1} • {skin.name}</Text>
           </View>
           <View style={styles.stats}>
-            <Text style={styles.statsText}>COUNT: {marbles.length}</Text>
-            {activeGuess && <Text style={styles.guessText}>GUESS: {activeGuess}</Text>}
+            <View style={styles.counterPill}>
+              <Text style={styles.counterNumber}>{engineObj ? countInBowl(marbles, engineObj.centerX, engineObj.centerY, engineObj.radius) : 0}</Text>
+              <Text style={styles.counterLabel}>MARBLES</Text>
+            </View>
+            {activeGuess ? <Text style={styles.guessText}>GUESS: {activeGuess}</Text> : null}
           </View>
         </View>
 
         <TouchableOpacity 
           activeOpacity={1} 
           style={styles.gameArea} 
-          onPress={handlePress}
+          onPressIn={handlePress}
+          onLayout={(e) => {
+            const { width, height } = e.nativeEvent.layout;
+            // Only set if not already known, or if it changed (e.g. rotation).
+            if (!gameArea || gameArea.width !== width || gameArea.height !== height) {
+              setGameArea({ width, height });
+            }
+          }}
         >
           {engineObj && (
-            <View style={[styles.rimLine, { top: engineObj.rimY }]} />
+            <View style={[styles.rimLine, { top: engineObj.rimY, pointerEvents: 'none' }]} />
           )}
 
           {/* Render the static bowl parts so the user can see them! */}
@@ -204,6 +248,7 @@ export default function OnyxMarbles() {
               <View
                 key={b.id}
                 style={{
+                  pointerEvents: 'none',
                   position: 'absolute',
                   left: b.position.x - w / 2,
                   top: b.position.y - h / 2,
@@ -234,6 +279,7 @@ export default function OnyxMarbles() {
               style={[
                 styles.marble,
                 {
+                  pointerEvents: 'none',
                   left: m.position.x - m.circleRadius,
                   top: m.position.y - m.circleRadius,
                   width: m.circleRadius * 2,
@@ -321,12 +367,24 @@ export default function OnyxMarbles() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#000' },
   background: { flex: 1 },
-  header: { padding: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', zIndex: 10 },
+  header: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', zIndex: 10 },
   title: { color: '#F8FAFC', fontSize: 18, fontWeight: '900', letterSpacing: 1 },
   skinSub: { color: 'rgba(248, 250, 252, 0.6)', fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
   stats: { alignItems: 'flex-end' },
   statsText: { color: '#F8FAFC', fontWeight: '800', fontSize: 12 },
-  guessText: { color: '#F59E0B', fontWeight: '800', fontSize: 10 },
+  counterPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(15, 23, 42, 0.85)',
+    borderColor: '#22D3EE',
+    borderWidth: 1.5,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  counterNumber: { color: '#22D3EE', fontSize: 22, fontWeight: '900', letterSpacing: 0.5, marginRight: 6 },
+  counterLabel: { color: 'rgba(248, 250, 252, 0.85)', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  guessText: { color: '#F59E0B', fontWeight: '800', fontSize: 10, marginTop: 4 },
   gameArea: { flex: 1, zIndex: 1 },
   rimLine: { position: 'absolute', width: '100%', height: 1, borderStyle: 'dashed', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
   marble: { position: 'absolute', borderWidth: 0.5, borderColor: 'rgba(255,255,255,0.3)' },
