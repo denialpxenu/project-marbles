@@ -197,23 +197,36 @@ export default function OnyxMarbles() {
 
           {/* Render the static bowl parts so the user can see them! */}
           {engineObj && engineObj.staticBodies.filter((b: any) => b.label === 'glass-bowl' || b.label === 'countertop').map((b: any) => {
-            const width = b.bounds.max.x - b.bounds.min.x;
-            const height = b.bounds.max.y - b.bounds.min.y;
+            const w = b.plugin?.w ?? (b.bounds.max.x - b.bounds.min.x);
+            const h = b.plugin?.h ?? (b.bounds.max.y - b.bounds.min.y);
+            const isBowl = b.label === 'glass-bowl';
             return (
               <View
                 key={b.id}
                 style={{
                   position: 'absolute',
-                  left: b.position.x - width / 2,
-                  top: b.position.y - height / 2,
-                  width: width,
-                  height: height,
-                  backgroundColor: b.label === 'countertop' ? 'rgba(100, 116, 139, 0.5)' : skin.bowlColor,
+                  left: b.position.x - w / 2,
+                  top: b.position.y - h / 2,
+                  width: w,
+                  height: h,
+                  backgroundColor: isBowl ? '#22D3EE' : '#64748B',
+                  borderWidth: 2,
+                  borderColor: isBowl ? '#0E7490' : '#1E293B',
                   transform: [{ rotate: `${b.angle}rad` }],
+                  zIndex: 5,
                 }}
               />
             );
           })}
+
+          {/* DEBUG: confirm bowl bodies exist */}
+          {engineObj && (
+            <View style={{ position: 'absolute', top: 5, left: 5, backgroundColor: 'rgba(0,0,0,0.7)', padding: 4, zIndex: 100 }}>
+              <Text style={{ color: '#fff', fontSize: 10 }}>
+                Bowl parts: {engineObj.staticBodies.filter((b: any) => b.label === 'glass-bowl').length} | RimY: {Math.round(engineObj.rimY)}
+              </Text>
+            </View>
+          )}
 
           {marbles.map((m: any) => (
             <View

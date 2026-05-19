@@ -25,14 +25,35 @@ describe('calculateBonusPoints', () => {
 });
 
 describe('isOverflowing', () => {
-  it('returns true if any marble is above the rim', () => {
-    const marbles = [{ position: { y: 100 } }, { position: { y: 50 } }];
+  it('returns true if a settled marble is above the rim and threshold met', () => {
+    const marbles = Array.from({ length: 6 }, (_, i) => ({
+      position: { y: i === 0 ? 50 : 100 },
+      velocity: { x: 0, y: 0 },
+    }));
     const rimY = 60;
     expect(isOverflowing(marbles, rimY)).toBe(true);
   });
 
+  it('returns false if marble crossing rim is still moving fast (falling)', () => {
+    const marbles = Array.from({ length: 6 }, (_, i) => ({
+      position: { y: i === 0 ? 50 : 100 },
+      velocity: { x: 0, y: i === 0 ? 8 : 0 },
+    }));
+    const rimY = 60;
+    expect(isOverflowing(marbles, rimY)).toBe(false);
+  });
+
   it('returns false if all marbles are below the rim', () => {
-    const marbles = [{ position: { y: 100 } }, { position: { y: 80 } }];
+    const marbles = Array.from({ length: 6 }, () => ({
+      position: { y: 100 },
+      velocity: { x: 0, y: 0 },
+    }));
+    const rimY = 60;
+    expect(isOverflowing(marbles, rimY)).toBe(false);
+  });
+
+  it('returns false if too few marbles even if one is above the rim', () => {
+    const marbles = [{ position: { y: 50 }, velocity: { x: 0, y: 0 } }];
     const rimY = 60;
     expect(isOverflowing(marbles, rimY)).toBe(false);
   });
