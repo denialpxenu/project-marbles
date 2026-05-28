@@ -69,7 +69,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     edgeToEdgeEnabled: true,
     predictiveBackGestureEnabled: false,
     permissions: [
-      // Add 'com.google.android.gms.permission.AD_ID' once AdMob is wired in
+      'com.google.android.gms.permission.AD_ID',
     ],
   },
 
@@ -80,6 +80,16 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   plugins: [
     'expo-router',
     'expo-updates',
+    [
+      'react-native-google-mobile-ads',
+      {
+        // EAS Build reads EXPO_PUBLIC_ADMOB_APP_ID_ANDROID at build time.
+        // Falls back to Google's official sample app ID (safe in dev, no real ads served).
+        androidAppId:
+          process.env.EXPO_PUBLIC_ADMOB_APP_ID_ANDROID ||
+          'ca-app-pub-3940256099942544~3347511713', // Google test app id
+      },
+    ],
   ],
 
   // Build-time constants reachable from JS via Constants.expoConfig.extra

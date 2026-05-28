@@ -1,7 +1,12 @@
 import React from 'react';
-import { render, fireEvent, act } from '@testing-library/react-native';
+import { render as rtlRender, fireEvent, act } from '@testing-library/react-native';
 import { TouchableOpacity } from 'react-native';
 import OnyxMarbles from './index';
+import { MonetizationProvider } from '../monetization/MonetizationProvider';
+
+// Auto-wrap every render in MonetizationProvider so OnyxMarbles can use the hook
+const render: typeof rtlRender = (ui, options) =>
+  rtlRender(<MonetizationProvider>{ui}</MonetizationProvider>, options);
 
 jest.mock('matter-js', () => ({
   Engine: { create: jest.fn(() => ({ world: { gravity: { y: 0 }, bodies: [] } })), update: jest.fn() },

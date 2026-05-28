@@ -3,133 +3,313 @@
  *
  * Single source of truth for: ads (AdMob), IAP entitlements, and feature gates.
  *
+ * APPROVED PRICE LIST (Play Console SKUs — register these in Play Console)
+ * ------------------------------------------------------------------------
+ *   skins_zen_pack       $1.99   one-time  → 6 pearl/jade/obsidian skins
+ *   skins_cosmic_pack    $2.99   one-time  → 8 nebula/aurora/galaxy skins
+ *   bg_premium_pack      $2.99   one-time  → all premium backgrounds
+ *   marbles_pro          $7.99   one-time  → everything above + Skin Maker UI + ad-free
+ *   marbles_supporter    $0.99   monthly   → ad-free + monthly skin drop
+ *
+ * AD STRATEGY (approved)
+ * ----------------------
+ *   - Rewarded video: unlock individual skins (one-off, not for whole pack)
+ *   - Interstitial: every 5 completed levels
+ *   - No banners (would break the zen vibe)
+ *
  * CURRENT STATE
  * -------------
- * Stubbed. The provider exposes a `MonetizationContext` consumers can use,
- * but `purchase()` and `showAd()` are no-ops. Tests pass against this stub
- * without needing native modules installed.
+ * Native SDKs are imported behind a runtime guard — when running in Jest
+ * (where `process.env.JEST_WORKER_ID` is set) or when the modules aren't
+ * available, the provider falls back to the dev stub so tests pass without
+ * native installs. EAS Build runs see the real SDKs.
  *
  * WIRING UP REAL AD/IAP SDKS
  * --------------------------
- * 1. Install `react-native-iap` and `react-native-google-mobile-ads`.
- * 2. Add their config plugins to app.config.ts → plugins array.
- * 3. Replace the `stub` implementation below with native calls. The
- *    public API exported from this file does NOT change — components
- *    keep working unmodified.
- * 4. Add the AdMob app ID + IAP product IDs as EAS secrets.
- *
- * Why this indirection: keeps the test suite running in Node without
- * native modules, and lets us toggle monetization off entirely for
- * developer / preview / production via the `enabled` flag.
+ * 1. `npm install react-native-iap react-native-google-mobile-ads --legacy-peer-deps`
+ * 2. Add the AdMob plugin to app.config.ts → plugins array.
+ * 3. Set EAS secrets:
+ *      EXPO_PUBLIC_ADMOB_APP_ID_ANDROID  (e.g. ca-app-pub-XXX~YYY)
+ *      EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID
+ *      EXPO_PUBLIC_ADMOB_REWARDED_ID
+ * 4. Register the SKUs above in Play Console.
  */
 
-import React, { createContext, useCallback, useContext, useMemo, useState, ReactNode } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  ReactNode,
+} from 'react';
 
-// IAP product catalog (Play Console SKUs)
+// ─── SKUs ─────────────────────────────────────────────────────────────
+// Play Console product IDs (lowercase, underscore — Play's preferred format)
 export const IAP_SKUS = {
-  SKINPACK_COSMIC:   'marbles.skinpack.cosmic',
-  SKINPACK_METALS:   'marbles.skinpack.metals',
-  SKINPACK_REALISTIC: 'marbles.skinpack.realistic',
-  SKIN_MAKER:        'marbles.skinmaker',
-  MULTIPLAYER:       'marbles.multiplayer',
-  REMOVE_ADS:        'marbles.removeads',
-  BUNDLE_ALL:        'marbles.bundle.all',
+  SKINS_ZEN_PACK:    'skins_zen_pack',
+  SKINS_COSMIC_PACK: 'skins_cosmic_pack',
+  BG_PREMIUM_PACK:   'bg_premium_pack',
+  MARBLES_PRO:       'marbles_pro',
+  MARBLES_SUPPORTER: 'marbles_supporter',
 } as const;
 export type IapSku = typeof IAP_SKUS[keyof typeof IAP_SKUS];
 
-// What the bundle-all SKU implicitly unlocks
-const BUNDLE_INCLUDES: IapSku[] = [
-  IAP_SKUS.SKINPACK_COSMIC,
-  IAP_SKUS.SKINPACK_METALS,
-  IAP_SKUS.SKINPACK_REALISTIC,
-  IAP_SKUS.SKIN_MAKER,
-  IAP_SKUS.MULTIPLAYER,
-  IAP_SKUS.REMOVE_ADS,
+// Pricing metadata (display only — Play Console is source of truth)
+export const IAP_CATALOG: Record<IapSku, {
+  price: string;
+  type: 'iap' | 'subscription';
+  title: string;
+  description: string;
+}> = {
+  [IAP_SKUS.SKINS_ZEN_PACK]:    { price: '$1.99',     type: 'iap',          title: 'Zen Skin Pack',     description: '6 pearl, jade & obsidian marbles' },
+  [IAP_SKUS.SKINS_COSMIC_PACK]: { price: '$2.99',     type: 'iap',          title: 'Cosmic Skin Pack',  description: '8 nebula, aurora & galaxy marbles' },
+  [IAP_SKUS.BG_PREMIUM_PACK]:   { price: '$2.99',     type: 'iap',          title: 'Premium Backgrounds', description: 'All premium scene backgrounds' },
+  [IAP_SKUS.MARBLES_PRO]:       { price: '$7.99',     type: 'iap',          title: 'Marbles Pro',       description: 'All packs + Skin Maker + ad-free' },
+  [IAP_SKUS.MARBLES_SUPPORTER]: { price: '$0.99/mo',  type: 'subscription', title: 'Marbles Supporter', description: 'Ad-free + monthly skin drop' },
+};
+
+// MARBLES_PRO bundle implicitly grants
+const PRO_INCLUDES: IapSku[] = [
+  IAP_SKUS.SKINS_ZEN_PACK,
+  IAP_SKUS.SKINS_COSMIC_PACK,
+  IAP_SKUS.BG_PREMIUM_PACK,
 ];
 
-export type AdSlot = 'banner' | 'interstitial' | 'rewarded';
+// ─── Ad slots ─────────────────────────────────────────────────────────
+export type AdSlot = 'interstitial' | 'rewarded';
 
+// Interstitial cadence: every N completed levels
+export const INTERSTITIAL_LEVEL_INTERVAL = 5;
+
+// ─── Context API ──────────────────────────────────────────────────────
 export interface MonetizationApi {
-  /** SKUs the user owns (free + purchased). */
-  entitlements: Set<string>;
-  /** True if the user owns the bundle or remove-ads. */
+  entitlements: Set<IapSku>;
   adsRemoved: boolean;
-  /** Whether monetization is enabled at all (off in dev). */
   enabled: boolean;
-  /** Initiate a Play Console purchase flow. Resolves true on success. */
+  /** True when running in test/Node, where real SDKs are stubbed. */
+  isStub: boolean;
   purchase: (sku: IapSku) => Promise<boolean>;
-  /** Restore purchases (called on app launch + manually from settings). */
   restore: () => Promise<void>;
-  /** Show an ad. Returns true if the ad completed (for rewarded). */
   showAd: (slot: AdSlot) => Promise<boolean>;
-  /** Test-only: forcibly grant a SKU without a Play purchase. */
-  _grantForTest: (sku: string) => void;
+  /** Notify provider a level was completed; returns true if ad shown. */
+  notifyLevelCompleted: (levelNumber: number) => Promise<boolean>;
+  /** Skin maker UI unlocked? */
+  skinMakerUnlocked: boolean;
+  /** Test-only helper. */
+  _grantForTest: (sku: IapSku) => void;
 }
 
 const MonetizationContext = createContext<MonetizationApi | null>(null);
 
-interface ProviderProps {
-  children: ReactNode;
-  /** Defaults to false outside production builds. Override for staging tests. */
-  enabled?: boolean;
+// ─── Runtime SDK loader ───────────────────────────────────────────────
+// We use `require` not `import` so it tolerates missing modules.
+// Jest sets JEST_WORKER_ID — force stub there even if SDKs exist.
+const IS_TEST = typeof process !== 'undefined' && !!process.env.JEST_WORKER_ID;
+
+interface NativeIAP {
+  initConnection: () => Promise<unknown>;
+  endConnection: () => Promise<unknown>;
+  requestPurchase: (opts: { skus: string[] }) => Promise<unknown>;
+  finishTransaction: (opts: { purchase: unknown }) => Promise<unknown>;
+  getAvailablePurchases: () => Promise<Array<{ productId: string }>>;
+  purchaseUpdatedListener: (cb: (p: { productId: string }) => void) => { remove: () => void };
+  purchaseErrorListener: (cb: (e: Error) => void) => { remove: () => void };
+}
+interface NativeAds {
+  InterstitialAd: { createForAdRequest: (id: string) => InterstitialAdInst };
+  RewardedAd:     { createForAdRequest: (id: string) => RewardedAdInst };
+  AdEventType:    Record<string, string>;
+  RewardedAdEventType: Record<string, string>;
+  TestIds:        { INTERSTITIAL: string; REWARDED: string };
+}
+interface InterstitialAdInst {
+  load: () => void;
+  show: () => Promise<void>;
+  addAdEventListener: (type: string, cb: () => void) => () => void;
+}
+interface RewardedAdInst extends InterstitialAdInst {
+  // RewardedAd has the same shape we need plus reward callback
+  addAdEventListener: (type: string, cb: (r?: { amount: number; type: string }) => void) => () => void;
 }
 
-export function MonetizationProvider({ children, enabled = false }: ProviderProps) {
-  const [entitlements, setEntitlements] = useState<Set<string>>(new Set());
+let nativeIAP: NativeIAP | null = null;
+let nativeAds: NativeAds | null = null;
 
-  const grant = useCallback((sku: string) => {
+if (!IS_TEST) {
+  try { nativeIAP = require('react-native-iap') as NativeIAP; } catch { /* not installed */ }
+  try { nativeAds = require('react-native-google-mobile-ads') as NativeAds; } catch { /* not installed */ }
+}
+
+// ─── Provider ─────────────────────────────────────────────────────────
+export function MonetizationProvider({
+  children,
+  enabled = !IS_TEST,
+}: {
+  children: ReactNode;
+  enabled?: boolean;
+}) {
+  const isStub = IS_TEST || !nativeIAP || !nativeAds;
+  const [entitlements, setEntitlements] = useState<Set<IapSku>>(new Set());
+
+  const grant = useCallback((sku: IapSku) => {
     setEntitlements(prev => {
       const next = new Set(prev);
       next.add(sku);
-      // Bundle SKU implicitly grants all included SKUs
-      if (sku === IAP_SKUS.BUNDLE_ALL) {
-        BUNDLE_INCLUDES.forEach(s => next.add(s));
+      if (sku === IAP_SKUS.MARBLES_PRO) {
+        PRO_INCLUDES.forEach(s => next.add(s));
       }
       return next;
     });
   }, []);
 
+  // ─── IAP init / listeners ───────────────────────────────────────────
+  useEffect(() => {
+    if (isStub || !enabled || !nativeIAP) return;
+    let purchaseSub: { remove: () => void } | null = null;
+    let errorSub: { remove: () => void } | null = null;
+    (async () => {
+      try {
+        await nativeIAP.initConnection();
+        purchaseSub = nativeIAP.purchaseUpdatedListener(async (purchase) => {
+          if (Object.values(IAP_SKUS).includes(purchase.productId as IapSku)) {
+            grant(purchase.productId as IapSku);
+          }
+          await nativeIAP!.finishTransaction({ purchase });
+        });
+        errorSub = nativeIAP.purchaseErrorListener((err) => {
+          if (__DEV__) console.warn('[IAP] purchase error', err);
+        });
+        // Restore any previous purchases on launch
+        const owned = await nativeIAP.getAvailablePurchases();
+        owned.forEach(p => {
+          if (Object.values(IAP_SKUS).includes(p.productId as IapSku)) {
+            grant(p.productId as IapSku);
+          }
+        });
+      } catch (err) {
+        if (__DEV__) console.warn('[IAP] init failed', err);
+      }
+    })();
+    return () => {
+      purchaseSub?.remove();
+      errorSub?.remove();
+      nativeIAP?.endConnection();
+    };
+  }, [isStub, enabled, grant]);
+
+  // ─── Ad units ───────────────────────────────────────────────────────
+  // Test IDs are Google's official always-fill ad units. Real IDs come
+  // from EAS secrets; if missing, fall back to test IDs (dev/preview).
+  const interstitialId =
+    process.env.EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID ||
+    nativeAds?.TestIds.INTERSTITIAL ||
+    '';
+  const rewardedId =
+    process.env.EXPO_PUBLIC_ADMOB_REWARDED_ID ||
+    nativeAds?.TestIds.REWARDED ||
+    '';
+
   const purchase = useCallback(async (sku: IapSku): Promise<boolean> => {
-    if (!enabled) {
-      // Dev mode: instantly grant for testing flows
+    if (isStub) {
       grant(sku);
       return true;
     }
-    // Production stub — replace with `react-native-iap` call:
-    //   const result = await requestPurchase({ skus: [sku] });
-    //   await finishTransaction({ purchase: result });
-    //   grant(sku);
-    return false;
-  }, [enabled, grant]);
+    if (!enabled || !nativeIAP) return false;
+    try {
+      await nativeIAP.requestPurchase({ skus: [sku] });
+      return true; // actual grant happens in purchaseUpdatedListener
+    } catch (err) {
+      if (__DEV__) console.warn('[IAP] requestPurchase failed', err);
+      return false;
+    }
+  }, [isStub, enabled, grant]);
 
   const restore = useCallback(async () => {
-    if (!enabled) return;
-    // Production stub — replace with `getAvailablePurchases()` and grant each.
-  }, [enabled]);
-
-  const showAd = useCallback(async (_slot: AdSlot): Promise<boolean> => {
-    if (!enabled) return true; // Pretend ad completed
-    if (entitlements.has(IAP_SKUS.REMOVE_ADS) || entitlements.has(IAP_SKUS.BUNDLE_ALL)) {
-      return true; // User paid to remove ads; resolve as if shown
+    if (isStub || !enabled || !nativeIAP) return;
+    try {
+      const owned = await nativeIAP.getAvailablePurchases();
+      owned.forEach(p => {
+        if (Object.values(IAP_SKUS).includes(p.productId as IapSku)) {
+          grant(p.productId as IapSku);
+        }
+      });
+    } catch (err) {
+      if (__DEV__) console.warn('[IAP] restore failed', err);
     }
-    // Production stub — replace with `react-native-google-mobile-ads` call.
-    return false;
-  }, [enabled, entitlements]);
+  }, [isStub, enabled, grant]);
 
-  const adsRemoved = useMemo(
-    () => entitlements.has(IAP_SKUS.REMOVE_ADS) || entitlements.has(IAP_SKUS.BUNDLE_ALL),
-    [entitlements]
-  );
+  const adsRemoved = useMemo(() => (
+    entitlements.has(IAP_SKUS.MARBLES_PRO) ||
+    entitlements.has(IAP_SKUS.MARBLES_SUPPORTER)
+  ), [entitlements]);
+
+  const showAd = useCallback(async (slot: AdSlot): Promise<boolean> => {
+    if (isStub) return true; // Pretend ad completed
+    if (adsRemoved && slot === 'interstitial') return true;
+    if (!enabled || !nativeAds) return false;
+
+    const adUnitId = slot === 'interstitial' ? interstitialId : rewardedId;
+    if (!adUnitId) return false;
+
+    return new Promise<boolean>((resolve) => {
+      try {
+        const adInst = slot === 'interstitial'
+          ? nativeAds!.InterstitialAd.createForAdRequest(adUnitId)
+          : nativeAds!.RewardedAd.createForAdRequest(adUnitId);
+
+        let earnedReward = slot === 'interstitial';
+        const ev = nativeAds!.AdEventType;
+        const rev = nativeAds!.RewardedAdEventType;
+
+        const cleanupFns: Array<() => void> = [];
+        cleanupFns.push(adInst.addAdEventListener(ev.LOADED, () => adInst.show().catch(() => resolve(false))));
+        cleanupFns.push(adInst.addAdEventListener(ev.CLOSED, () => {
+          cleanupFns.forEach(fn => fn());
+          resolve(earnedReward);
+        }));
+        cleanupFns.push(adInst.addAdEventListener(ev.ERROR, () => {
+          cleanupFns.forEach(fn => fn());
+          resolve(false);
+        }));
+        if (slot === 'rewarded') {
+          cleanupFns.push(adInst.addAdEventListener(rev.EARNED_REWARD, () => {
+            earnedReward = true;
+          }));
+        }
+        adInst.load();
+      } catch (err) {
+        if (__DEV__) console.warn('[Ads] showAd failed', err);
+        resolve(false);
+      }
+    });
+  }, [isStub, enabled, adsRemoved, interstitialId, rewardedId]);
+
+  const notifyLevelCompleted = useCallback(async (levelNumber: number): Promise<boolean> => {
+    if (adsRemoved) return false;
+    if (levelNumber > 0 && levelNumber % INTERSTITIAL_LEVEL_INTERVAL === 0) {
+      return showAd('interstitial');
+    }
+    return false;
+  }, [adsRemoved, showAd]);
+
+  const skinMakerUnlocked = useMemo(() => (
+    entitlements.has(IAP_SKUS.MARBLES_PRO)
+  ), [entitlements]);
 
   const api = useMemo<MonetizationApi>(() => ({
     entitlements,
     adsRemoved,
     enabled,
+    isStub,
     purchase,
     restore,
     showAd,
+    notifyLevelCompleted,
+    skinMakerUnlocked,
     _grantForTest: grant,
-  }), [entitlements, adsRemoved, enabled, purchase, restore, showAd, grant]);
+  }), [entitlements, adsRemoved, enabled, isStub, purchase, restore, showAd, notifyLevelCompleted, skinMakerUnlocked, grant]);
 
   return <MonetizationContext.Provider value={api}>{children}</MonetizationContext.Provider>;
 }

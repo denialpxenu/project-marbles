@@ -12,6 +12,7 @@ import { calculateBonusPoints, isOverflowing } from '../utils/gameLogic';
 import { Zap, Palette, HelpCircle, ArrowRight, LogOut, Cloud } from 'lucide-react-native';
 import { Session } from '@supabase/supabase-js';
 import { Svg, Path } from 'react-native-svg';
+import { useMonetization } from '../monetization/MonetizationProvider';
 
 const { width, height } = Dimensions.get('window');
 
@@ -64,6 +65,7 @@ export default function OnyxMarbles() {
   const [session, setSession] = useState<Session | null>(null);
   const [gameStarted, setGameStarted] = useState(false);
   const [level, setLevel] = useState(0);
+  const monetization = useMonetization();
   const [engineObj, setEngineObj] = useState<any>(null);
   const [marbles, setMarbles] = useState<any[]>([]);
   const [isBoostActive, setIsBoostActive] = useState(false);
@@ -197,6 +199,9 @@ export default function OnyxMarbles() {
   };
 
   const nextLevel = () => {
+    const completed = level + 1;
+    // Fire-and-forget; ad shows on every 5th level if enabled & not paid off
+    monetization.notifyLevelCompleted(completed).catch(() => undefined);
     setLevel((prev) => prev + 1);
   };
 
