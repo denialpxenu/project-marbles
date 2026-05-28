@@ -62,6 +62,7 @@ function countInBowl(marbles: any[], centerX: number, centerY: number, radius: n
 
 export default function OnyxMarbles() {
   const [session, setSession] = useState<Session | null>(null);
+  const [gameStarted, setGameStarted] = useState(false);
   const [level, setLevel] = useState(0);
   const [engineObj, setEngineObj] = useState<any>(null);
   const [marbles, setMarbles] = useState<any[]>([]);
@@ -70,7 +71,7 @@ export default function OnyxMarbles() {
   const [isSyncing, setIsSyncing] = useState(false);
   
   // Guessing Mechanic
-  const [showGuessModal, setShowGuessModal] = useState(true);
+  const [showGuessModal, setShowGuessModal] = useState(false);
   const [userGuess, setUserGuess] = useState('');
   const [activeGuess, setActiveGuess] = useState<number | null>(null);
   const [overflowCount, setOverflowCount] = useState<number | null>(null);
@@ -78,7 +79,14 @@ export default function OnyxMarbles() {
 
   const [gameArea, setGameArea] = useState<{ width: number; height: number } | null>(null);
 
-  const requestRef = useRef<number>();
+  // Settings menu (opened via the exit button)
+  const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
+  const [creditsOpen, setCreditsOpen] = useState(false);
+  const [visualEffectsEnabled, setVisualEffectsEnabled] = useState(true);
+
+  const requestRef = useRef<number | undefined>(undefined);
+  const lastInitRef = useRef<{ level: number; width: number } | null>(null);
+  const overflowFiredRef = useRef<boolean>(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -91,13 +99,28 @@ export default function OnyxMarbles() {
   }, []);
 
   useEffect(() => {
-    // Wait until the game area has been measured so the bowl is sized to fit
-    // the actual visible region (below the safe-area header, above the boost button).
-    if (!gameArea) return;
-    initLevel(level);
+    // Wait until the user has pressed Start AND the game area has been measured.
+    if (!gameStarted || !gameArea) return;
 
-    return () => cancelAnimationFrame(requestRef.current!);
-  }, [level, session, gameArea]);
+    // Only re-init when the level or the game-area WIDTH changes. Height changes
+    // are usually triggered by the keyboard showing/hiding around the prediction
+    // modal — re-initing on those re-opens the modal and traps the user in a loop.
+    // The cleanup function ALSO runs on every dep change, so it must NOT cancel
+    // RAF when we're skipping init — otherwise the physics loop dies and marbles
+    // stop falling after the keyboard dismisses.
+    const last = lastInitRef.current;
+    if (last && last.level === level && last.width === gameArea.width) return;
+    lastInitRef.current = { level, width: gameArea.width };
+
+    initLevel(level);
+  }, [gameStarted, level, session, gameArea]);
+
+  // Tear down the physics loop only on unmount.
+  useEffect(() => {
+    return () => {
+      if (requestRef.current) cancelAnimationFrame(requestRef.current);
+    };
+  }, []);
 
   // Real-time Sync Effect
   useEffect(() => {
@@ -117,12 +140,18 @@ export default function OnyxMarbles() {
 
   const initLevel = (lvlIdx: number) => {
     if (!gameArea) return;
+    // Cancel any prior physics loop so we don't run two engines in parallel.
+    if (requestRef.current) cancelAnimationFrame(requestRef.current);
+
     const shape = BOWL_LEVELS[lvlIdx % BOWL_LEVELS.length].shape;
     const setup = createPhysicsEngine(shape, gameArea.width, gameArea.height);
     setEngineObj(setup);
     setMarbles([]);
     setOverflowCount(null);
-    setShowGuessModal(false); // FORCED FALSE FOR TESTING
+    setActiveGuess(null);
+    setShowGuessModal(true);
+    // Reset the closure-stable overflow gate so the new level can fire again.
+    overflowFiredRef.current = false;
 
     const update = () => {
       Matter.Engine.update(setup.engine, 1000 / 60);
@@ -134,8 +163,11 @@ export default function OnyxMarbles() {
         // We could broadcast positions here, but throttling is required
       }
 
-      // Overflow Detection
-      if (!overflowCount && isOverflowing(allMarbles, setup.rimY, setup.centerX, setup.radius)) {
+      // Overflow Detection — guard with a ref so the check survives closure capture
+      // across level transitions. The state-based `overflowCount` would otherwise
+      // remain stale (set on level 1) inside this closure when level 2 starts.
+      if (!overflowFiredRef.current && isOverflowing(allMarbles, setup.rimY, setup.centerX, setup.radius, shape)) {
+        overflowFiredRef.current = true;
         const inBowlCount = countInBowl(allMarbles, setup.centerX, setup.centerY, setup.radius);
         handleOverflow(inBowlCount);
       }
@@ -204,9 +236,52 @@ export default function OnyxMarbles() {
     }
   };
 
+  const handleExit = () => {
+    if (session) {
+      supabase.auth.signOut();
+    }
+    if (requestRef.current) cancelAnimationFrame(requestRef.current);
+    lastInitRef.current = null;
+    overflowFiredRef.current = false;
+    setSettingsMenuOpen(false);
+    setCreditsOpen(false);
+    setGameStarted(false);
+    setLevel(0);
+    setEngineObj(null);
+    setMarbles([]);
+    setOverflowCount(null);
+    setActiveGuess(null);
+    setBonusPoints(0);
+    setShowGuessModal(false);
+    setUserGuess('');
+  };
+
   // if (!session) return <Auth />;
   const skin = SKIN_CONFIG[currentSkin];
   const currentLevelInfo = BOWL_LEVELS[level % BOWL_LEVELS.length];
+
+  // Splash screen — shown before the user enters the game
+  if (!gameStarted) {
+    return (
+      <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
+        <View style={[styles.background, styles.splashRoot, { backgroundColor: skin.bgColor || '#0F172A' }]}>
+          <Text style={styles.splashTitle}>Project Marbles</Text>
+          <Text style={styles.splashSub}>Predict the Capacity. Drop the Marbles. Fill the Bowl.</Text>
+          <TouchableOpacity
+            style={styles.startButton}
+            testID="start-button"
+            onPress={() => {
+              setShowGuessModal(true);
+              setGameStarted(true);
+            }}
+          >
+            <Text style={styles.startButtonText}>START PLAYING</Text>
+            <ArrowRight size={20} color="#FFF" />
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
@@ -231,6 +306,8 @@ export default function OnyxMarbles() {
 
         <TouchableOpacity 
           activeOpacity={1} 
+          testID="game-canvas"
+          accessibilityState={{ selected: visualEffectsEnabled }}
           style={styles.gameArea} 
           onPressIn={handlePress}
           onLayout={(e) => {
@@ -241,7 +318,7 @@ export default function OnyxMarbles() {
             }
           }}
         >
-          {engineObj && (
+          {engineObj && visualEffectsEnabled && (
             <View style={[styles.rimLine, { top: engineObj.rimY, pointerEvents: 'none' }]} />
           )}
 
@@ -252,10 +329,9 @@ export default function OnyxMarbles() {
               centerX={engineObj.centerX}
               centerY={engineObj.centerY}
               radius={engineObj.radius}
-              rimY={engineObj.rimY}
-              depth={engineObj.bowlArcInfo.depth}
-              bowlFill={colors.glassFill}
               bowlStroke={colors.glassStroke}
+              svgPath={engineObj.svgPath}
+              vfxEnabled={visualEffectsEnabled}
             />
           )}
 
@@ -272,13 +348,22 @@ export default function OnyxMarbles() {
                   height: m.circleRadius * 2,
                   borderRadius: m.circleRadius,
                   backgroundColor: m.render.fillStyle,
-                }
+                },
+                visualEffectsEnabled && {
+                  // Subtle glow + lift when VFX is on
+                  shadowColor: m.render.fillStyle,
+                  shadowOpacity: 0.6,
+                  shadowRadius: 6,
+                  shadowOffset: { width: 0, height: 0 },
+                  elevation: 4,
+                  borderColor: 'rgba(255,255,255,0.4)',
+                },
               ]}
             />
           ))}
 
           {overflowCount && (
-            <BlurView intensity={80} style={styles.gameOverOverlay}>
+            <BlurView intensity={visualEffectsEnabled ? 80 : 0} style={styles.gameOverOverlay}>
               <Text style={styles.resultTitle}>OVERFLOW!</Text>
               <Text style={styles.resultText}>Total Marbles: {overflowCount}</Text>
               <Text style={styles.resultText}>Your Guess: {activeGuess}</Text>
@@ -293,7 +378,7 @@ export default function OnyxMarbles() {
 
         {/* Guess Modal */}
         <Modal visible={showGuessModal} transparent animationType="fade">
-          <BlurView intensity={100} style={styles.modalOverlay}>
+          <BlurView intensity={visualEffectsEnabled ? 100 : 0} style={styles.modalOverlay}>
             <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalContent}>
               <HelpCircle size={48} color="#6366F1" style={{ marginBottom: 20 }} />
               <Text style={styles.modalTitle}>Predict the Capacity</Text>
@@ -335,16 +420,75 @@ export default function OnyxMarbles() {
             <Zap size={20} color={isBoostActive ? "#000" : skin.boostColor} />
           </TouchableOpacity>
 
-          <TouchableOpacity style={styles.iconButton} onPress={() => {
-            if (session) {
-                supabase.auth.signOut();
-            } else {
-                window.location.reload();
-            }
-          }}>
+          <TouchableOpacity testID="exit-button" style={styles.iconButton} onPress={() => setSettingsMenuOpen(true)}>
             <LogOut size={24} color="#F8FAFC" />
           </TouchableOpacity>
         </View>
+
+        {/* Settings Menu (floating) */}
+        <Modal visible={settingsMenuOpen} transparent animationType="fade" onRequestClose={() => setSettingsMenuOpen(false)}>
+          <View style={styles.menuOverlay} testID="settings-menu">
+            <View style={styles.menuPanel}>
+              {!creditsOpen ? (
+                <>
+                  <Text style={styles.menuTitle}>SETTINGS</Text>
+
+                  <TouchableOpacity
+                    testID="vfx-toggle"
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: visualEffectsEnabled }}
+                    style={styles.menuRow}
+                    onPress={() => setVisualEffectsEnabled(v => !v)}
+                  >
+                    <Text style={styles.menuLabel}>Visual Effects</Text>
+                    <View style={[styles.radio, visualEffectsEnabled && styles.radioOn]}>
+                      {visualEffectsEnabled && <View style={styles.radioDot} />}
+                    </View>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    testID="credits-button"
+                    style={styles.menuRow}
+                    onPress={() => setCreditsOpen(true)}
+                  >
+                    <Text style={styles.menuLabel}>Credits</Text>
+                    <ArrowRight size={18} color="#94A3B8" />
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    testID="menu-exit-to-splash"
+                    style={[styles.menuRow, styles.menuRowDanger]}
+                    onPress={handleExit}
+                  >
+                    <Text style={[styles.menuLabel, { color: '#EF4444' }]}>Exit to Splash</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    testID="menu-close"
+                    style={styles.menuCloseBtn}
+                    onPress={() => setSettingsMenuOpen(false)}
+                  >
+                    <Text style={styles.menuCloseText}>CLOSE</Text>
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.menuTitle}>CREDITS</Text>
+                  <Text style={styles.creditsBody}>Project Marbles</Text>
+                  <Text style={styles.creditsBy}>by Onyx Moon</Text>
+                  <Text style={styles.creditsCopy}>© Onyx Moon LLC</Text>
+                  <TouchableOpacity
+                    testID="credits-back"
+                    style={styles.menuCloseBtn}
+                    onPress={() => setCreditsOpen(false)}
+                  >
+                    <Text style={styles.menuCloseText}>BACK</Text>
+                  </TouchableOpacity>
+                </>
+              )}
+            </View>
+          </View>
+        </Modal>
       </ImageBackground>
     </SafeAreaView>
   );
@@ -390,5 +534,24 @@ const styles = StyleSheet.create({
   controls: { padding: 20, flexDirection: 'row', gap: 12, zIndex: 10 },
   iconButton: { backgroundColor: 'rgba(30, 41, 59, 0.8)', width: 56, height: 56, borderRadius: 28, justifyContent: 'center', alignItems: 'center', zIndex: 30 },
   boostButton: { backgroundColor: 'rgba(30, 41, 59, 0.8)', width: 56, height: 56, borderRadius: 28, justifyContent: 'center', alignItems: 'center', zIndex: 30 },
-  spacer: { flex: 1 }
+  spacer: { flex: 1 },
+  splashRoot: { justifyContent: 'center', alignItems: 'center', padding: 40 },
+  splashTitle: { color: '#F8FAFC', fontSize: 42, fontWeight: '900', letterSpacing: 1, marginBottom: 12, textAlign: 'center' },
+  splashSub: { color: 'rgba(248, 250, 252, 0.7)', fontSize: 14, fontWeight: '600', textAlign: 'center', marginBottom: 48, paddingHorizontal: 20 },
+  startButton: { flexDirection: 'row', backgroundColor: '#6366F1', paddingVertical: 18, paddingHorizontal: 36, borderRadius: 32, alignItems: 'center', gap: 12 },
+  startButtonText: { color: '#FFF', fontWeight: '900', fontSize: 16, letterSpacing: 1 },
+  menuOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(2, 6, 23, 0.85)', zIndex: 100 },
+  menuPanel: { backgroundColor: '#1E293B', width: '85%', maxWidth: 360, padding: 24, borderRadius: 24, borderWidth: 1, borderColor: '#334155' },
+  menuTitle: { color: '#F8FAFC', fontSize: 14, fontWeight: '900', letterSpacing: 2, textAlign: 'center', marginBottom: 18 },
+  menuRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 12, borderRadius: 12, backgroundColor: 'rgba(15, 23, 42, 0.6)', marginBottom: 10 },
+  menuRowDanger: { backgroundColor: 'rgba(239, 68, 68, 0.08)', borderWidth: 1, borderColor: 'rgba(239, 68, 68, 0.3)' },
+  menuLabel: { color: '#F8FAFC', fontSize: 15, fontWeight: '700' },
+  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: '#475569', justifyContent: 'center', alignItems: 'center' },
+  radioOn: { borderColor: '#6366F1' },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#6366F1' },
+  menuCloseBtn: { marginTop: 14, paddingVertical: 12, borderRadius: 12, backgroundColor: '#6366F1', alignItems: 'center' },
+  menuCloseText: { color: '#FFF', fontWeight: '900', fontSize: 13, letterSpacing: 2 },
+  creditsBody: { color: '#F8FAFC', fontSize: 22, fontWeight: '900', textAlign: 'center', marginTop: 12 },
+  creditsBy: { color: '#22D3EE', fontSize: 16, fontWeight: '700', textAlign: 'center', marginTop: 6 },
+  creditsCopy: { color: '#94A3B8', fontSize: 11, textAlign: 'center', marginTop: 16, marginBottom: 8 }
 });

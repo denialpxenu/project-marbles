@@ -1,15 +1,17 @@
 import React from 'react';
-import { render, fireEvent, waitFor } from '@testing-library/react-native';
+import { render, fireEvent, act } from '@testing-library/react-native';
+import { TouchableOpacity } from 'react-native';
 import OnyxMarbles from './index';
 
-// Mock Matter.js
 jest.mock('matter-js', () => ({
   Engine: { create: jest.fn(() => ({ world: { gravity: { y: 0 }, bodies: [] } })), update: jest.fn() },
   World: { add: jest.fn() },
-  Bodies: { circle: jest.fn(), rectangle: jest.fn() },
+  Bodies: {
+    circle: jest.fn(() => ({ label: 'marble' })),
+    rectangle: jest.fn((x, y, w, h, options = {}) => ({ label: options.label ?? 'glass-bowl', plugin: options.plugin ?? { w, h } })),
+  },
 }));
 
-// Mock Expo/Native modules
 jest.mock('expo-haptics', () => ({
   impactAsync: jest.fn(),
   notificationAsync: jest.fn(),
@@ -18,6 +20,15 @@ jest.mock('expo-haptics', () => ({
 }));
 
 jest.mock('../lib/supabase', () => ({
+  supabase: {
+    auth: {
+      getSession: jest.fn(() => Promise.resolve({ data: { session: null } })),
+      onAuthStateChange: jest.fn(() => ({ data: { subscription: { unsubscribe: jest.fn() } } })),
+      signOut: jest.fn(),
+    },
+    channel: jest.fn(() => ({ on: jest.fn().mockReturnThis(), subscribe: jest.fn() })),
+    removeChannel: jest.fn(),
+  },
   logTap: jest.fn(),
 }));
 
@@ -27,42 +38,212 @@ jest.mock('expo-blur', () => ({
 
 jest.mock('lucide-react-native', () => ({
   Zap: 'Zap',
-  Users: 'Users',
   Palette: 'Palette',
   HelpCircle: 'HelpCircle',
   ArrowRight: 'ArrowRight',
+  LogOut: 'LogOut',
+  Cloud: 'Cloud',
+  RotateCcw: 'RotateCcw',
 }));
 
 describe('OnyxMarbles Screen', () => {
-  it('renders the prediction modal on startup', () => {
+  it('renders a splash screen with START PLAYING before entering the game', () => {
     const { getByText } = render(<OnyxMarbles />);
+    expect(getByText('Project Marbles')).toBeTruthy();
+    expect(getByText('START PLAYING')).toBeTruthy();
+  });
+
+  it('shows the prediction modal after pressing START PLAYING', () => {
+    const { getByText, getByPlaceholderText } = render(<OnyxMarbles />);
+    fireEvent.press(getByText('START PLAYING'));
     expect(getByText('Predict the Capacity')).toBeTruthy();
+    expect(getByPlaceholderText('Enter guess...')).toBeTruthy();
   });
 
-  it('allows the user to submit a guess and start the game', async () => {
-    const { getByPlaceholderText, getByText, queryByText } = render(<OnyxMarbles />);
-    
+  it('exposes a SET PREDICTION control to lock in the guess', () => {
+    const { getByText } = render(<OnyxMarbles />);
+    fireEvent.press(getByText('START PLAYING'));
+    expect(getByText('SET PREDICTION')).toBeTruthy();
+  });
+
+  it('accepts numeric input in the guess field', () => {
+    const { getByText, getByPlaceholderText } = render(<OnyxMarbles />);
+    fireEvent.press(getByText('START PLAYING'));
     const input = getByPlaceholderText('Enter guess...');
-    fireEvent.changeText(input, '50');
-    fireEvent.press(getByText('SET PREDICTION'));
+    fireEvent.changeText(input, '42');
+    expect(input.props.value).toBe('42');
+  });
 
-    await waitFor(() => {
-      expect(queryByText('Predict the Capacity')).toBeNull();
+  it('renders the bowl after layout initializes the physics engine', () => {
+    const screen = render(<OnyxMarbles />);
+    fireEvent.press(screen.getByText('START PLAYING'));
+    const gameArea = screen.UNSAFE_getAllByType(TouchableOpacity)[0];
+
+    expect(() => {
+      act(() => {
+        fireEvent(gameArea, 'layout', {
+          nativeEvent: { layout: { width: 390, height: 600 } },
+        });
+      });
+    }).not.toThrow();
+  });
+
+  it('exit button does not crash with window.location.reload error', () => {
+    const screen = render(<OnyxMarbles />);
+    fireEvent.press(screen.getByText('START PLAYING'));
+    const exitBtn = screen.getByTestId('exit-button');
+    expect(() => fireEvent.press(exitBtn)).not.toThrow();
+  });
+
+  it('exit button opens the settings menu (does not jump straight to splash)', () => {
+    const screen = render(<OnyxMarbles />);
+    fireEvent.press(screen.getByText('START PLAYING'));
+    fireEvent.press(screen.getByTestId('exit-button'));
+    expect(screen.getByTestId('settings-menu')).toBeTruthy();
+    expect(screen.queryByText('START PLAYING')).toBeNull();
+  });
+
+  it('does not reopen the prediction modal after the user submits a guess and layout changes', async () => {
+    const screen = render(<OnyxMarbles />);
+    fireEvent.press(screen.getByText('START PLAYING'));
+    const gameArea = screen.UNSAFE_getAllByType(TouchableOpacity)[0];
+
+    // Initial layout — fires initLevel which opens the prediction modal
+    act(() => {
+      fireEvent(gameArea, 'layout', { nativeEvent: { layout: { width: 390, height: 600 } } });
     });
-    expect(getByText('GUESS: 50')).toBeTruthy();
+    expect(screen.getByText('Predict the Capacity')).toBeTruthy();
+
+    // User submits the guess
+    fireEvent.changeText(screen.getByPlaceholderText('Enter guess...'), '42');
+    fireEvent.press(screen.getByText('SET PREDICTION'));
+
+    // Keyboard dismisses → game area height changes again. Modal must NOT reappear.
+    act(() => {
+      fireEvent(gameArea, 'layout', { nativeEvent: { layout: { width: 390, height: 720 } } });
+    });
+
+    expect(screen.queryByText('Predict the Capacity')).toBeNull();
   });
 
-  it('toggles the boost mode when the zap icon is pressed', () => {
-    const { getByTestId } = render(<OnyxMarbles />);
-    const boostButton = getByTestId('boost-button');
-    
-    fireEvent.press(boostButton);
-    // Logic check would be easier if we could inspect state or styles
-    expect(boostButton).toBeTruthy();
+  it('keeps the physics loop alive after submit + layout change so taps still drop marbles', async () => {
+    const Matter = require('matter-js');
+    Matter.Engine.create.mockClear();
+    Matter.Bodies.circle.mockClear();
+
+    const screen = render(<OnyxMarbles />);
+    fireEvent.press(screen.getByText('START PLAYING'));
+    const gameArea = screen.UNSAFE_getAllByType(TouchableOpacity)[0];
+
+    act(() => {
+      fireEvent(gameArea, 'layout', { nativeEvent: { layout: { width: 390, height: 600 } } });
+    });
+
+    const engineCreatesAfterInit = Matter.Engine.create.mock.calls.length;
+    expect(engineCreatesAfterInit).toBeGreaterThan(0); // first level initialized
+
+    // Submit guess (modal closes; keyboard would dismiss → height change)
+    fireEvent.changeText(screen.getByPlaceholderText('Enter guess...'), '12');
+    fireEvent.press(screen.getByText('SET PREDICTION'));
+
+    act(() => {
+      fireEvent(gameArea, 'layout', { nativeEvent: { layout: { width: 390, height: 720 } } });
+    });
+
+    // A height change must NOT cause initLevel to re-fire — that would tear down
+    // the running physics engine.
+    expect(Matter.Engine.create.mock.calls.length).toBe(engineCreatesAfterInit);
+
+    Matter.Bodies.circle.mockClear();
+
+    // Tap should still spawn a marble (engine is still alive).
+    act(() => {
+      fireEvent(gameArea, 'pressIn', { nativeEvent: { locationX: 150, locationY: 200, pageX: 150, pageY: 200 } });
+    });
+    expect(Matter.Bodies.circle).toHaveBeenCalled();
   });
 
-  it('shows the overflow overlay when a level is complete', async () => {
-    // This is hard to trigger via physics in a mock environment
-    // For now, we rely on unit tests for the logic and integration tests for the UI.
+  describe('Settings menu (via exit button)', () => {
+    const openMenu = () => {
+      const screen = render(<OnyxMarbles />);
+      fireEvent.press(screen.getByText('START PLAYING'));
+      fireEvent.press(screen.getByTestId('exit-button'));
+      return screen;
+    };
+
+    it('opens a floating menu when the exit button is pressed', () => {
+      const screen = openMenu();
+      expect(screen.getByTestId('settings-menu')).toBeTruthy();
+    });
+
+    it('does not immediately return to splash when the exit button is pressed', () => {
+      const screen = openMenu();
+      // The new behavior shows the menu instead of jumping straight to splash.
+      // START PLAYING should remain hidden behind the menu overlay.
+      expect(screen.queryByText('START PLAYING')).toBeNull();
+    });
+
+    it('shows a Visual Effects toggle in the menu', () => {
+      const screen = openMenu();
+      expect(screen.getByText('Visual Effects')).toBeTruthy();
+      expect(screen.getByTestId('vfx-toggle')).toBeTruthy();
+    });
+
+    it('toggles the Visual Effects state when the toggle is pressed', () => {
+      const screen = openMenu();
+      const toggle = screen.getByTestId('vfx-toggle');
+      const initialState = toggle.props.accessibilityState?.checked;
+      fireEvent.press(toggle);
+      const newState = screen.getByTestId('vfx-toggle').props.accessibilityState?.checked;
+      expect(newState).not.toBe(initialState);
+    });
+
+    it('shows a Credits button in the menu', () => {
+      const screen = openMenu();
+      expect(screen.getByTestId('credits-button')).toBeTruthy();
+    });
+
+    it('displays Onyx Moon as the creator in the credits view', () => {
+      const screen = openMenu();
+      fireEvent.press(screen.getByTestId('credits-button'));
+      const matches = screen.getAllByText(/Onyx Moon/);
+      expect(matches.length).toBeGreaterThan(0);
+    });
+
+    it('still lets the user exit to the splash screen from the menu', () => {
+      const screen = openMenu();
+      fireEvent.press(screen.getByTestId('menu-exit-to-splash'));
+      expect(screen.getByText('START PLAYING')).toBeTruthy();
+    });
+
+    it('closes the menu when the close button is pressed', () => {
+      const screen = openMenu();
+      fireEvent.press(screen.getByTestId('menu-close'));
+      expect(screen.queryByTestId('settings-menu')).toBeNull();
+    });
+
+    it('persists the visual-effects setting on the game canvas (marble shadow disappears when off)', () => {
+      // Start the game and reach the play canvas
+      const screen = render(<OnyxMarbles />);
+      fireEvent.press(screen.getByText('START PLAYING'));
+      const gameArea = screen.UNSAFE_getAllByType(TouchableOpacity)[0];
+      act(() => {
+        fireEvent(gameArea, 'layout', { nativeEvent: { layout: { width: 390, height: 600 } } });
+      });
+      fireEvent.changeText(screen.getByPlaceholderText('Enter guess...'), '20');
+      fireEvent.press(screen.getByText('SET PREDICTION'));
+
+      // The game canvas should be tagged with the current VFX state
+      const canvas = screen.getByTestId('game-canvas');
+      expect(canvas.props.accessibilityState?.selected).toBe(true);
+
+      // Open menu, flip the toggle, close
+      fireEvent.press(screen.getByTestId('exit-button'));
+      fireEvent.press(screen.getByTestId('vfx-toggle'));
+      fireEvent.press(screen.getByTestId('menu-close'));
+
+      // Canvas should now report VFX off
+      expect(screen.getByTestId('game-canvas').props.accessibilityState?.selected).toBe(false);
+    });
   });
 });

@@ -1,0 +1,91 @@
+import { ExpoConfig, ConfigContext } from 'expo/config';
+
+/**
+ * Project Marbles — Expo runtime config.
+ *
+ * Channel-aware metadata: dev / preview / production builds get different
+ * names, package IDs, and EAS Update channels so internal testers don't
+ * collide with the production app on the Play Store.
+ *
+ * Env vars (read at EAS Build / `expo start` time):
+ *   EAS_BUILD_PROFILE  - "development" | "preview" | "production"
+ *   APP_VARIANT        - overrides EAS_BUILD_PROFILE for local builds
+ *   EXPO_PROJECT_ID    - set after `eas init` runs
+ */
+
+const VARIANT = process.env.APP_VARIANT ?? process.env.EAS_BUILD_PROFILE ?? 'development';
+
+const VARIANT_CONFIG: Record<string, { name: string; pkgSuffix: string; channel: string }> = {
+  development: { name: 'Marbles (Dev)', pkgSuffix: '.dev', channel: 'development' },
+  preview:     { name: 'Marbles (Preview)', pkgSuffix: '.preview', channel: 'preview' },
+  production:  { name: 'Project Marbles', pkgSuffix: '', channel: 'production' },
+};
+
+const variant = VARIANT_CONFIG[VARIANT] ?? VARIANT_CONFIG.development;
+
+const BASE_PACKAGE = 'com.onyxmoon.projectmarbles';
+const PACKAGE_NAME = `${BASE_PACKAGE}${variant.pkgSuffix}`;
+
+const EAS_PROJECT_ID = process.env.EXPO_PROJECT_ID ?? '3abcefb0-9ba7-4bb3-8bc0-e7989f2f71d1';
+
+export default ({ config }: ConfigContext): ExpoConfig => ({
+  ...config,
+  name: variant.name,
+  slug: 'project-marbles',
+  version: '1.0.0',
+  orientation: 'portrait',
+  icon: './assets/icon.png',
+  userInterfaceStyle: 'light',
+  newArchEnabled: true,
+
+  // OTA updates — flip this on once `eas update:configure` is run.
+  // The runtimeVersion policy "appVersion" means OTA updates only apply
+  // within the same version (e.g. 1.0.0 → 1.0.0). Bumping version forces a store build.
+  runtimeVersion: { policy: 'appVersion' },
+  updates: {
+    url: `https://u.expo.dev/${EAS_PROJECT_ID}`,
+    enabled: true,
+    fallbackToCacheTimeout: 0,
+  },
+
+  splash: {
+    image: './assets/splash-icon.png',
+    resizeMode: 'contain',
+    backgroundColor: '#0F172A',
+  },
+
+  ios: {
+    supportsTablet: true,
+    bundleIdentifier: PACKAGE_NAME,
+  },
+
+  android: {
+    package: PACKAGE_NAME,
+    versionCode: 1,
+    adaptiveIcon: {
+      foregroundImage: './assets/adaptive-icon.png',
+      backgroundColor: '#0F172A',
+    },
+    edgeToEdgeEnabled: true,
+    predictiveBackGestureEnabled: false,
+    permissions: [
+      // Add 'com.google.android.gms.permission.AD_ID' once AdMob is wired in
+    ],
+  },
+
+  web: {
+    favicon: './assets/favicon.png',
+  },
+
+  plugins: [
+    'expo-router',
+    'expo-updates',
+  ],
+
+  // Build-time constants reachable from JS via Constants.expoConfig.extra
+  extra: {
+    variant: VARIANT,
+    channel: variant.channel,
+    eas: { projectId: EAS_PROJECT_ID },
+  },
+});

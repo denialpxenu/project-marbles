@@ -7,8 +7,8 @@ import { supabase } from '../src/lib/supabase';
 jest.mock('../src/lib/supabase', () => ({
   supabase: {
     auth: {
-      signInWithPassword: jest.fn(),
-      signUp: jest.fn(),
+      signInWithPassword: jest.fn(() => Promise.resolve({ error: null })),
+      signUp: jest.fn(() => Promise.resolve({ error: null })),
     },
   },
 }));
@@ -20,6 +20,10 @@ jest.mock('lucide-react-native', () => ({
 }));
 
 describe('Auth Component', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
   it('renders correctly', () => {
     const { getByText, getByPlaceholderText } = render(<Auth />);
     expect(getByText('Onyx Marbles')).toBeTruthy();

@@ -1,79 +1,155 @@
-name: Onyx Marbles Pipeline
+name: Project Marbles CI/CD
+
+# Branching model:
+#   - pull_request    → run tests + typecheck (mandatory gate)
+#   - push to main    → tests + OTA update to "preview" channel via EAS Update
+#   - release (tag)   → tests + EAS Build (AAB) + Play Store internal-track submission
+#
+# Secrets required (set in GitHub repo → Settings → Secrets):
+#   EXPO_TOKEN              - from https://expo.dev/accounts/[account]/settings/access-tokens
+#   PLAY_SERVICE_ACCOUNT    - base64-encoded Google Play service account JSON
+#                             (only needed for the release job)
+#
+# OTA Update strategy:
+#   - JS-only changes (new skins/colors/backgrounds, bug fixes, copy edits)
+#     → main branch push → preview channel → reaches phones within minutes
+#   - Native changes (new deps, permissions, native modules)
+#     → bump version → tag release → full rebuild + Play submission
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
+  pull_request:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Action to run'
+        required: true
+        default: 'preview-update'
+        type: choice
+        options:
+          - preview-update
+          - production-build
+          - production-submit
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
+    name: Tests + Typecheck
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      
+      - uses: actions/checkout@v4
+
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: 'npm'
-          
+
       - name: Install
         run: npm install --legacy-peer-deps --no-audit --no-fund
-        
-      - name: Run Tests
-        run: npm test
 
-  build-android:
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Tests
+        run: npm test -- --runInBand --silent
+
+  ota-update:
+    name: EAS Update (OTA)
     needs: test
+    if: |
+      github.event_name == 'push' && github.ref == 'refs/heads/main' ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'preview-update')
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      
+      - uses: actions/checkout@v4
+
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: 'npm'
-          
+
+      - name: Setup EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
       - name: Install
         run: npm install --legacy-peer-deps --no-audit --no-fund
-        
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'zulu'
-          java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Build APK
+      - name: Publish OTA Update to preview
+        env:
+          APP_VARIANT: preview
         run: |
-          npx expo prebuild --platform android --no-install
-          cd android && ./gradlew assembleRelease
-        
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: onyx-marbles-release
-          path: android/app/build/outputs/apk/release/*.apk
+          eas update --channel preview \
+            --message "${{ github.event.head_commit.message || github.event.inputs.action }}" \
+            --non-interactive
 
-  build-web:
+  production-build:
+    name: EAS Build (production AAB)
     needs: test
+    if: |
+      github.event_name == 'release' ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'production-build')
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Setup EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
       - name: Install
         run: npm install --legacy-peer-deps --no-audit --no-fund
-        
-      - name: Build Web
-        run: npx expo export --platform web
-        
-      - name: Upload Web
-        uses: actions/upload-artifact@v4
+
+      - name: Build production AAB
+        env:
+          APP_VARIANT: production
+        run: eas build --platform android --profile production --non-interactive --wait
+
+  production-submit:
+    name: Submit to Play Store (internal track)
+    needs: production-build
+    if: |
+      github.event_name == 'release' ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'production-submit')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
-          name: onyx-marbles-web
-          path: dist/
+          node-version: 20
+          cache: 'npm'
+
+      - name: Setup EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Decode Play service account
+        run: |
+          mkdir -p .secrets
+          echo "${{ secrets.PLAY_SERVICE_ACCOUNT }}" | base64 -d > .secrets/play-service-account.json
+
+      - name: Submit latest AAB to internal track
+        run: eas submit --platform android --profile production --latest --non-interactive

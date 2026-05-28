@@ -6,10 +6,9 @@ interface SmoothBowlProps {
   centerX: number;
   centerY: number;
   radius: number;
-  rimY: number;
-  depth: number;
-  bowlFill: string;
   bowlStroke: string;
+  svgPath: string;
+  vfxEnabled?: boolean;
 }
 
 /**
@@ -21,50 +20,58 @@ export default function SmoothBowl({
   centerX,
   centerY,
   radius,
-  rimY,
-  depth,
-  bowlFill,
-  bowlStroke
+  bowlStroke,
+  svgPath,
+  vfxEnabled = true
 }: SmoothBowlProps) {
-  // The arc starts at left rim, goes through bottom arc, ends at right rim
-  // SVG arc: M startX startY A rx ry rotation largeArcFlag sweepFlag endX endY
-  const startPt = centerX - radius;  // left rim
-  const startPtY = rimY;
-  const endPt = centerX + radius;    // right rim
-  const endPtY = rimY;
+  // Compute path bounds to define the viewBox
+  const startX = centerX - radius;
+  const startY = centerY - radius; // Needed for shapes like square that extend up to centerY-radius
+  const endX = centerX + radius;
+  const endY = centerY + radius;
   
-  // Path: arc from left → bottom → right, then fill to create the pool
-  const d = [
-    `M ${startPt} ${startPtY}`,           // Move to left rim
-    `A ${radius} ${radius} 0 0 1 ${endPt} ${endPtY}`,  // Arc (lower semicircle)
-    `L ${endPt} ${endPtY + depth} Q ${centerX} ${centerY + radius + 30} ${startPt} ${startPtY + depth}`,  // Pool fill
-    `Z`,  // Close path
-  ].join(' ');
-
-  // Inner highlight — a thinner, more transparent arc offset outward
-  const insetRad = radius - 8;
-  const insetD = [
-    `M ${centerX - insetRad} ${startPtY}`,
-    `A ${insetRad} ${insetRad} 0 0 1 ${centerX + insetRad} ${startPtY}`,
-  ].join(' ');
-
+  // SVG coordinate space: viewBox must encompass the path
+  const margin = 40;
+  const viewBoxMinX = startX - margin;
+  const viewBoxMinY = startY - margin;
+  const viewBoxWidth = (endX + margin) - viewBoxMinX;
+  const viewBoxHeight = (endY + margin) - viewBoxMinY;
+  const viewBox = `${viewBoxMinX} ${viewBoxMinY} ${viewBoxWidth} ${viewBoxHeight}`;
+  
   return (
-    <View pointerEvents="none" style={{ position: 'absolute', zIndex: 6 }}>
-      <Svg width={radius * 2 + 80} height={depth + 80} style={{ position: 'absolute', left: centerX - radius - 40, top: rimY - 20 }}>
-        {/* Smooth glass bowl outline */}
+    <View pointerEvents="none" style={{ position: 'absolute', zIndex: 6, left: viewBoxMinX, top: viewBoxMinY }}>
+      <Svg width={viewBoxWidth} height={viewBoxHeight} viewBox={viewBox}>
+        {/* Outer thick frosted glass (covers physics bodies) — only when VFX is on */}
+        {vfxEnabled && (
+          <Path
+            d={svgPath}
+            fill="none"
+            stroke="rgba(103, 232, 249, 0.15)"
+            strokeWidth={24}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+        {/* Core glass edge — always rendered so the bowl is visible */}
         <Path
-          d={d}
-          fill={bowlFill}
-          stroke={bowlStroke}
-          strokeWidth={2.5}
-        />
-        {/* Inner highlight (top edge glow) */}
-        <Path
-          d={insetD}
+          d={svgPath}
           fill="none"
-          stroke="rgba(255, 255, 255, 0.25)"
-          strokeWidth={1}
+          stroke={vfxEnabled ? "rgba(103, 232, 249, 0.4)" : "rgba(103, 232, 249, 0.7)"}
+          strokeWidth={vfxEnabled ? 12 : 4}
+          strokeLinecap="round"
+          strokeLinejoin="round"
         />
+        {/* Inner bright highlight — only when VFX is on */}
+        {vfxEnabled && (
+          <Path
+            d={svgPath}
+            fill="none"
+            stroke="rgba(255, 255, 255, 0.8)"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
       </Svg>
     </View>
   );
