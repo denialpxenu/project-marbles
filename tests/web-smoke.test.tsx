@@ -4,7 +4,7 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import OnyxMarbles from '../src/app/index';
+import OnyxMarbles from '../app/index';
 
 // Mock Matter.js
 jest.mock('matter-js', () => ({

@@ -2,17 +2,17 @@ import React, { useEffect, useState, useRef } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, Dimensions, ImageBackground, Modal, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Matter from 'matter-js';
-import { createPhysicsEngine, spawnMarble, BowlShape } from '../physics/Engine';
-import SmoothBowl from '../components/SmoothBowl';
-import { supabase, logTap } from '../lib/supabase';
-import Auth from '../components/Auth';
+import { createPhysicsEngine, spawnMarble, BowlShape } from '../src/physics/Engine';
+import SmoothBowl from '../src/components/SmoothBowl';
+import { supabase, logTap } from '../src/lib/supabase';
+import Auth from '../src/components/Auth';
 import * as Haptics from 'expo-haptics';
 import { BlurView } from 'expo-blur';
-import { calculateBonusPoints, isOverflowing } from '../utils/gameLogic';
+import { calculateBonusPoints, isOverflowing } from '../src/utils/gameLogic';
 import { Zap, Palette, HelpCircle, ArrowRight, LogOut, Cloud } from 'lucide-react-native';
 import { Session } from '@supabase/supabase-js';
 import { Svg, Path } from 'react-native-svg';
-import { useMonetization } from '../monetization/MonetizationProvider';
+import { useMonetization } from '../src/monetization/MonetizationProvider';
 
 const { width, height } = Dimensions.get('window');
 
