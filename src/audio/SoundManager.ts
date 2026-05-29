@@ -40,9 +40,16 @@ async function bootstrap() {
 async function loadCue(cue: Cue): Promise<Audio.Sound | null> {
   if (cache.has(cue)) return cache.get(cue)!;
   try {
+    // Per-cue volume — the new reverb-tick already has natural decay so it
+    // can play quieter than the resonance/chime cues without getting lost.
+    const volumes: Record<Cue, number> = {
+      tick: 0.5,
+      resonance: 0.7,
+      chime: 0.7,
+    };
     const { sound } = await Audio.Sound.createAsync(sources[cue], {
       shouldPlay: false,
-      volume: 0.7,
+      volume: volumes[cue],
     });
     cache.set(cue, sound);
     return sound;
