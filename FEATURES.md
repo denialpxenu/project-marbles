@@ -1,20 +1,28 @@
 # Project Marbles — Feature Backlog
 
-## Active sprint (current)
-- [ ] Touch-event flood fix (gesture debouncing)
-- [ ] HUD: level + best score on prediction modal
-- [ ] Audio: drop-tick, bowl-resonance, overflow-chime
-- [ ] Publish first EAS Update to `preview` channel
+## Done this round
+- [x] Touch-event flood fix (60ms ref throttle in handlePress)
+- [x] HUD: LEVEL + SCORE pills on prediction modal
+- [x] Audio: drop-tick + bowl-resonance + overflow-chime cues
+- [x] Top-anchored prediction modal so bowl shows through
+
+## Next up
+- [ ] Publish first EAS Update to `preview` channel (after build #15 verifies clean) — `npx eas-cli update --branch preview`. Then flip `updates.enabled` to true for preview too.
+- [ ] **Accelerometer-driven gravity** — rotating the phone keeps real-world gravity direction. `expo-sensors` `Accelerometer.addListener` → `engine.gravity.x/y`. Low-pass filter at ~5Hz to kill jitter. Settings toggle since some prefer fixed-down.
 
 ## Queued
-- [ ] **Accelerometer-driven gravity** — rotating the phone keeps real-world gravity direction. Use `expo-sensors` `Accelerometer.addListener` → write into `engine.gravity.x/y` on the Matter.js world. Low-pass filter the readings (~5Hz) so it doesn't jitter. Add a settings toggle since some players will prefer the fixed-down behavior.
-- [ ] Level 2+ bowl shapes (`irregular` already defined in BowlShape enum, unused)
+- [ ] Level 2+ bowl shapes (`irregular` already in BowlShape enum, unused)
 - [ ] Multiplayer realtime (Supabase wired but bypassed)
 - [ ] OTA content packs (cosmetic Zen marble set as first pack)
 - [ ] Play Console IAP SKU registration (5 products + 1 sub)
 - [ ] AdMob real ad units (replace test app id)
+- [ ] Volume / mute toggle in settings menu (audio just shipped — needs UI control)
 
 ## Bugs / debt
 - [ ] GitHub token rotation (leaked plaintext, still active)
 - [ ] Verify SKIP_NATIVE patch in Expo Go end-to-end
 - [ ] expo-doctor metro.config.js false positive (cosmetic)
+
+## External (Andrew owns)
+- [ ] NY DOS LLC filing (management company handling)
+- [ ] EIN, business banking, Operating Agreement
