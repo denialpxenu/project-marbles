@@ -49,6 +49,21 @@ jest.mock('expo-blur', () => ({
   BlurView: ({ children }: any) => <>{children}</>,
 }));
 
+jest.mock('expo-av', () => ({
+  Audio: {
+    setAudioModeAsync: jest.fn(() => Promise.resolve()),
+    Sound: {
+      createAsync: jest.fn(() => Promise.resolve({
+        sound: {
+          playAsync: jest.fn(() => Promise.resolve()),
+          setPositionAsync: jest.fn(() => Promise.resolve()),
+          unloadAsync: jest.fn(() => Promise.resolve()),
+        },
+      })),
+    },
+  },
+}));
+
 jest.mock('lucide-react-native', () => ({
   Zap: 'Zap',
   Palette: 'Palette',

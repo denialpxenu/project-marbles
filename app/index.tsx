@@ -13,6 +13,7 @@ import { Zap, Palette, HelpCircle, ArrowRight, LogOut, Cloud } from 'lucide-reac
 import { Session } from '@supabase/supabase-js';
 import { Svg, Path } from 'react-native-svg';
 import { useMonetization } from '../src/monetization/MonetizationProvider';
+import { playCue } from '../src/audio/SoundManager';
 
 const { width, height } = Dimensions.get('window');
 
@@ -184,7 +185,8 @@ export default function OnyxMarbles() {
   const handleOverflow = (count: number) => {
     setOverflowCount(count);
     if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    
+    playCue('chime');
+
     const bonus = calculateBonusPoints(activeGuess, count);
     setBonusPoints((prev) => prev + bonus);
   };
@@ -203,6 +205,7 @@ export default function OnyxMarbles() {
     const completed = level + 1;
     // Fire-and-forget; ad shows on every 5th level if enabled & not paid off
     monetization.notifyLevelCompleted(completed).catch(() => undefined);
+    playCue('resonance');
     setLevel((prev) => prev + 1);
   };
 
@@ -248,6 +251,7 @@ export default function OnyxMarbles() {
         isBoostActive
       );
       if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      playCue('tick');
     }
   };
 
