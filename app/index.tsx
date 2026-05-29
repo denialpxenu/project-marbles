@@ -528,6 +528,22 @@ export default function OnyxMarbles() {
         {/* Guess Modal */}
         <Modal visible={showGuessModal} transparent animationType="fade">
           <BlurView intensity={visualEffectsEnabled ? 40 : 0} style={styles.modalOverlay}>
+            {/* Edge-swipe-exit bands inside the modal too — on Android the
+                native Modal renders in its own window, so the outer bands
+                are unreachable while the prediction card is up. Wire the
+                same detector ref so swipes here behave identically. */}
+            <View
+              testID="modal-edge-swipe-left"
+              style={styles.edgeSwipeLeft}
+              {...leftEdgeResponder.panHandlers}
+              pointerEvents="box-only"
+            />
+            <View
+              testID="modal-edge-swipe-right"
+              style={styles.edgeSwipeRight}
+              {...rightEdgeResponder.panHandlers}
+              pointerEvents="box-only"
+            />
             <DraggablePredictionModal>
               <HelpCircle size={48} color="#6366F1" style={{ marginBottom: 14 }} />
               <View style={styles.modalHud} testID="prediction-hud">
