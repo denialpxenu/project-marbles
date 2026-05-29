@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, Dimensions, ImageBackground, Modal, TextInput, KeyboardAvoidingView, Platform, Animated, PanResponder, BackHandler } from 'react-native';
+import { StyleSheet, View, Text, TouchableOpacity, Dimensions, ImageBackground, Modal, TextInput, KeyboardAvoidingView, Platform, Animated, PanResponder, BackHandler, ToastAndroid } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Matter from 'matter-js';
 import { createPhysicsEngine, spawnMarble, BowlShape } from '../src/physics/Engine';
@@ -163,16 +163,20 @@ export default function OnyxMarbles() {
   const overflowFiredRef = useRef<boolean>(false);
   const lastTapAtRef = useRef<number>(0);
 
-  // Double-edge-swipe-to-exit detector. We share one detector across both
-  // edges so two swipes on opposite edges still count as a "double".
-  // BackHandler.exitApp() is the only public API to close an Android app
-  // cleanly from JS; on iOS this is a no-op (Apple HIG forbids programmatic
-  // exit), which is the right behavior — iOS users use the home gesture.
+  // Double-press-back-to-exit. Android's edge-swipe-from-screen-side IS the
+  // system back gesture (introduced in Android 10). PanResponder bands on
+  // those edges lose to the OS — the system fires BACK before our JS sees
+  // anything. So we override at the BackHandler layer instead: first back
+  // press shows a hint toast and arms the detector; second back press inside
+  // EXIT_WINDOW_MS calls exitApp(). Press anywhere outside the window cycles
+  // back to "armed", same as the swipe version.
+  //
+  // This covers BOTH the on-screen back button AND the edge-swipe gesture,
+  // since Android 10+ maps both to the same hardwareBackPress event.
+  // The PanResponder edge bands are gone — they couldn't beat the OS anyway.
   const swipeExitRef = useRef(
     createSwipeExitDetector({
       onExit: () => {
-        // Best-effort exit. Wrapped in try/catch because BackHandler.exitApp
-        // is not available in Expo Go web/Snack environments.
         try {
           BackHandler.exitApp();
         } catch {
@@ -182,27 +186,25 @@ export default function OnyxMarbles() {
     })
   );
 
-  // PanResponders for the left and right edge overlays. We capture only
-  // gestures that travel inward by enough to feel deliberate. The capture
-  // predicates intentionally let small jitters fall through so the
-  // bowl-tap surface beneath isn't trapped. Each edge is its own ref so
-  // useRef is called at the top level (Rules of Hooks).
-  const leftEdgeResponder = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_e, g) => g.dx > 20 && Math.abs(g.dy) < 40,
-      onPanResponderRelease: (_e, g) => {
-        swipeExitRef.current.handleSwipe({ dx: Math.max(0, g.dx), edge: 'left' });
-      },
-    })
-  ).current;
-  const rightEdgeResponder = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_e, g) => g.dx < -20 && Math.abs(g.dy) < 40,
-      onPanResponderRelease: (_e, g) => {
-        swipeExitRef.current.handleSwipe({ dx: Math.max(0, -g.dx), edge: 'right' });
-      },
-    })
-  ).current;
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      // handleSwipe with synthetic dx=MIN_SWIPE_DX+1 (real swipe distance is
+      // irrelevant; the OS already validated the gesture for us). Returning
+      // true tells Android we consumed the event and to NOT exit the app
+      // unless the detector decided this was the second press.
+      const triggered = swipeExitRef.current.handleSwipe({
+        dx: 100,
+        edge: 'left',
+      });
+      if (!triggered && Platform.OS === 'android') {
+        ToastAndroid.show('Press back again to exit', ToastAndroid.SHORT);
+      }
+      // Always return true: we own back-press handling on this screen. If
+      // the detector triggered exit, BackHandler.exitApp already fired.
+      return true;
+    });
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -421,24 +423,6 @@ export default function OnyxMarbles() {
         style={[styles.background, { backgroundColor: skin.bgColor || '#0F172A' }]}
         resizeMode="cover"
       >
-        {/* Edge-swipe-to-exit overlays. Transparent 24px bands on each side
-            of the screen; PanResponder above filters out anything that isn't
-            a deliberate inward swipe, so taps on marbles near the edges still
-            register. zIndex=20 sits ABOVE the game canvas (zIndex 1) but
-            BELOW header chrome (zIndex 10... wait, header is also 10 so
-            place this at 20 to win). */}
-        <View
-          testID="edge-swipe-left"
-          style={styles.edgeSwipeLeft}
-          {...leftEdgeResponder.panHandlers}
-          pointerEvents="box-only"
-        />
-        <View
-          testID="edge-swipe-right"
-          style={styles.edgeSwipeRight}
-          {...rightEdgeResponder.panHandlers}
-          pointerEvents="box-only"
-        />
         <View style={styles.header}>
           <View>
             <Text style={styles.title}>{currentLevelInfo.title}</Text>
@@ -528,22 +512,6 @@ export default function OnyxMarbles() {
         {/* Guess Modal */}
         <Modal visible={showGuessModal} transparent animationType="fade">
           <BlurView intensity={visualEffectsEnabled ? 40 : 0} style={styles.modalOverlay}>
-            {/* Edge-swipe-exit bands inside the modal too — on Android the
-                native Modal renders in its own window, so the outer bands
-                are unreachable while the prediction card is up. Wire the
-                same detector ref so swipes here behave identically. */}
-            <View
-              testID="modal-edge-swipe-left"
-              style={styles.edgeSwipeLeft}
-              {...leftEdgeResponder.panHandlers}
-              pointerEvents="box-only"
-            />
-            <View
-              testID="modal-edge-swipe-right"
-              style={styles.edgeSwipeRight}
-              {...rightEdgeResponder.panHandlers}
-              pointerEvents="box-only"
-            />
             <DraggablePredictionModal>
               <HelpCircle size={48} color="#6366F1" style={{ marginBottom: 14 }} />
               <View style={styles.modalHud} testID="prediction-hud">
@@ -685,13 +653,6 @@ const styles = StyleSheet.create({
   counterLabel: { color: 'rgba(248, 250, 252, 0.85)', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
   guessText: { color: '#F59E0B', fontWeight: '800', fontSize: 10, marginTop: 4 },
   gameArea: { flex: 1, zIndex: 1 },
-  // Transparent edge bands — 24px wide, full-height, positioned absolutely
-  // so they overlay the entire game viewport. zIndex 20 is high enough to
-  // win pointer events for the swipe gesture but the PanResponder's
-  // onMoveShouldSetPanResponder rejects everything except deliberate inward
-  // swipes, so taps on marbles near edges still pass through.
-  edgeSwipeLeft: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 24, zIndex: 20 },
-  edgeSwipeRight: { position: 'absolute', right: 0, top: 0, bottom: 0, width: 24, zIndex: 20 },
   rimLine: { position: 'absolute', width: '100%', height: 1, borderStyle: 'dashed', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
   marble: { position: 'absolute', borderWidth: 0.5, borderColor: 'rgba(255,255,255,0.3)' },
   gameOverOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center', zIndex: 20 },
