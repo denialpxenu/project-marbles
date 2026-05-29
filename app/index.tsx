@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, Dimensions, ImageBackground, Modal, TextInput, KeyboardAvoidingView, Platform, Animated, PanResponder } from 'react-native';
+import { StyleSheet, View, Text, TouchableOpacity, Dimensions, ImageBackground, Modal, TextInput, KeyboardAvoidingView, Platform, Animated, PanResponder, BackHandler } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Matter from 'matter-js';
 import { createPhysicsEngine, spawnMarble, BowlShape } from '../src/physics/Engine';
@@ -14,6 +14,7 @@ import { Session } from '@supabase/supabase-js';
 import { Svg, Path } from 'react-native-svg';
 import { useMonetization } from '../src/monetization/MonetizationProvider';
 import { playCue } from '../src/audio/SoundManager';
+import { createSwipeExitDetector } from '../src/exit/SwipeExitDetector';
 
 const { width, height } = Dimensions.get('window');
 
@@ -62,9 +63,11 @@ function countInBowl(marbles: any[], centerX: number, centerY: number, radius: n
   return count;
 }
 
-// Initial Y offset of the prediction modal — pushes it below the top banner
-// (level title + skin name) so it doesn't cover the LEVEL/marble-count chrome.
-const INITIAL_MODAL_Y = 120;
+// Initial Y offset of the prediction modal — pushes it well below the top
+// banner (level title + skin name) AND the LEVEL/marble-count pill row so
+// neither is obscured. Was 120 in Build #16; wife testing flagged that as
+// still covering header chrome on Pixel 9 Pro, so bumped to 180.
+const INITIAL_MODAL_Y = 180;
 
 /**
  * DraggablePredictionModal — the prediction card with finger-drag support.
@@ -159,6 +162,47 @@ export default function OnyxMarbles() {
   const lastInitRef = useRef<{ level: number; width: number } | null>(null);
   const overflowFiredRef = useRef<boolean>(false);
   const lastTapAtRef = useRef<number>(0);
+
+  // Double-edge-swipe-to-exit detector. We share one detector across both
+  // edges so two swipes on opposite edges still count as a "double".
+  // BackHandler.exitApp() is the only public API to close an Android app
+  // cleanly from JS; on iOS this is a no-op (Apple HIG forbids programmatic
+  // exit), which is the right behavior — iOS users use the home gesture.
+  const swipeExitRef = useRef(
+    createSwipeExitDetector({
+      onExit: () => {
+        // Best-effort exit. Wrapped in try/catch because BackHandler.exitApp
+        // is not available in Expo Go web/Snack environments.
+        try {
+          BackHandler.exitApp();
+        } catch {
+          /* swallow: dev environment, not a real device */
+        }
+      },
+    })
+  );
+
+  // PanResponders for the left and right edge overlays. We capture only
+  // gestures that travel inward by enough to feel deliberate. The capture
+  // predicates intentionally let small jitters fall through so the
+  // bowl-tap surface beneath isn't trapped. Each edge is its own ref so
+  // useRef is called at the top level (Rules of Hooks).
+  const leftEdgeResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_e, g) => g.dx > 20 && Math.abs(g.dy) < 40,
+      onPanResponderRelease: (_e, g) => {
+        swipeExitRef.current.handleSwipe({ dx: Math.max(0, g.dx), edge: 'left' });
+      },
+    })
+  ).current;
+  const rightEdgeResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_e, g) => g.dx < -20 && Math.abs(g.dy) < 40,
+      onPanResponderRelease: (_e, g) => {
+        swipeExitRef.current.handleSwipe({ dx: Math.max(0, -g.dx), edge: 'right' });
+      },
+    })
+  ).current;
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -377,6 +421,24 @@ export default function OnyxMarbles() {
         style={[styles.background, { backgroundColor: skin.bgColor || '#0F172A' }]}
         resizeMode="cover"
       >
+        {/* Edge-swipe-to-exit overlays. Transparent 24px bands on each side
+            of the screen; PanResponder above filters out anything that isn't
+            a deliberate inward swipe, so taps on marbles near the edges still
+            register. zIndex=20 sits ABOVE the game canvas (zIndex 1) but
+            BELOW header chrome (zIndex 10... wait, header is also 10 so
+            place this at 20 to win). */}
+        <View
+          testID="edge-swipe-left"
+          style={styles.edgeSwipeLeft}
+          {...leftEdgeResponder.panHandlers}
+          pointerEvents="box-only"
+        />
+        <View
+          testID="edge-swipe-right"
+          style={styles.edgeSwipeRight}
+          {...rightEdgeResponder.panHandlers}
+          pointerEvents="box-only"
+        />
         <View style={styles.header}>
           <View>
             <Text style={styles.title}>{currentLevelInfo.title}</Text>
@@ -607,6 +669,13 @@ const styles = StyleSheet.create({
   counterLabel: { color: 'rgba(248, 250, 252, 0.85)', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
   guessText: { color: '#F59E0B', fontWeight: '800', fontSize: 10, marginTop: 4 },
   gameArea: { flex: 1, zIndex: 1 },
+  // Transparent edge bands — 24px wide, full-height, positioned absolutely
+  // so they overlay the entire game viewport. zIndex 20 is high enough to
+  // win pointer events for the swipe gesture but the PanResponder's
+  // onMoveShouldSetPanResponder rejects everything except deliberate inward
+  // swipes, so taps on marbles near edges still pass through.
+  edgeSwipeLeft: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 24, zIndex: 20 },
+  edgeSwipeRight: { position: 'absolute', right: 0, top: 0, bottom: 0, width: 24, zIndex: 20 },
   rimLine: { position: 'absolute', width: '100%', height: 1, borderStyle: 'dashed', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
   marble: { position: 'absolute', borderWidth: 0.5, borderColor: 'rgba(255,255,255,0.3)' },
   gameOverOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center', zIndex: 20 },

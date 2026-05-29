@@ -108,7 +108,9 @@ describe('OnyxMarbles Screen', () => {
     // 1. Initial Y offset for the card must be below the top banner (≥60).
     const m = screenSource.match(/INITIAL_MODAL_Y\s*=\s*(\d+)/);
     expect(m).toBeTruthy();
-    expect(parseInt(m![1], 10)).toBeGreaterThanOrEqual(60);
+    // Bumped from 120 → 180 on user feedback that the modal still covered the
+    // LEVEL banner / marble counter on Pixel 9 Pro (Build #16 wife test).
+    expect(parseInt(m![1], 10)).toBeGreaterThanOrEqual(180);
     // 2. The overlay no longer center-justifies content (the card handles
     //    its own positioning), so it must NOT use justifyContent: 'center'.
     const overlayMatch = screenSource.match(/modalOverlay:\s*\{[^}]*\}/);

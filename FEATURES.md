@@ -5,6 +5,10 @@
 - [x] HUD: LEVEL + SCORE pills on prediction modal
 - [x] Audio: drop-tick + bowl-resonance + overflow-chime cues
 - [x] Top-anchored prediction modal so bowl shows through
+- [x] Reverb tick (4 echoes + body resonance) replacing harsh transient
+- [x] Marble Tone Lab (standalone HTML waveform tool at ~/Projects/marble-tone-lab/)
+- [x] Modal initial Y bumped 120 → 180 (wife: still covering header in #16)
+- [x] Double edge-swipe to exit (`BackHandler.exitApp` via SwipeExitDetector)
 
 ## Next up
 - [ ] Publish first EAS Update to `preview` channel (after build #15 verifies clean) — `npx eas-cli update --branch preview`. Then flip `updates.enabled` to true for preview too.
