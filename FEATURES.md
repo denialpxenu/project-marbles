@@ -9,9 +9,9 @@
 - [x] Marble Tone Lab (standalone HTML waveform tool at ~/Projects/marble-tone-lab/)
 - [x] Modal initial Y bumped 120 → 180 (wife: still covering header in #16)
 - [x] Double edge-swipe to exit (`BackHandler.exitApp` via SwipeExitDetector)
+- [x] First EAS Update published to `preview` channel (group `7789fbc6`); `updates.enabled` now `VARIANT !== 'development'` so #19+ preview APKs check on boot
 
 ## Next up
-- [ ] Publish first EAS Update to `preview` channel (after build #15 verifies clean) — `npx eas-cli update --branch preview`. Then flip `updates.enabled` to true for preview too.
 - [ ] **Accelerometer-driven gravity** — rotating the phone keeps real-world gravity direction. `expo-sensors` `Accelerometer.addListener` → `engine.gravity.x/y`. Low-pass filter at ~5Hz to kill jitter. Settings toggle since some prefer fixed-down.
 
 ## Queued

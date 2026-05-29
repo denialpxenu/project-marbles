@@ -39,17 +39,18 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   userInterfaceStyle: 'light',
   newArchEnabled: true,
 
-  // OTA updates — production-only. Dev/preview builds disable updates so
-  // they boot instantly without blocking on an empty/unpublished manifest at
-  // u.expo.dev (the cause of the grey-screen hang on build #8). Once
-  // `eas update --branch preview` is published, this can flip back to enabled
-  // for the preview channel.
-  // The runtimeVersion policy "appVersion" means OTA updates only apply
-  // within the same version (e.g. 1.0.0 → 1.0.0). Bumping version forces a store build.
+  // OTA updates — enabled for both `preview` (internal testers) and
+  // `production` channels. Disabled in `development` because the dev client
+  // bundles JS via Metro at run-time, not via the OTA manifest, and would
+  // hang on the empty manifest at u.expo.dev (the grey-screen cause on
+  // build #8). The runtimeVersion policy "appVersion" means OTA updates
+  // only apply within the same version (e.g. 1.0.0 → 1.0.0); bumping
+  // version forces a store build. Once `eas update --branch preview` has
+  // published at least once, preview APKs (#19 onward) will check on boot.
   runtimeVersion: { policy: 'appVersion' },
   updates: {
     url: `https://u.expo.dev/${EAS_PROJECT_ID}`,
-    enabled: VARIANT === 'production',
+    enabled: VARIANT !== 'development',
     checkAutomatically: 'ON_LOAD',
     fallbackToCacheTimeout: 0,
   },
