@@ -17,6 +17,14 @@ jest.mock('matter-js', () => ({
   },
 }));
 
+jest.mock('../../src/physics/Engine', () => {
+  const actual = jest.requireActual('../../src/physics/Engine');
+  return {
+    ...actual,
+    spawnMarble: jest.fn(actual.spawnMarble),
+  };
+});
+
 jest.mock('expo-haptics', () => ({
   impactAsync: jest.fn(),
   notificationAsync: jest.fn(),
@@ -270,6 +278,47 @@ describe('OnyxMarbles Screen', () => {
 
       // Canvas should now report VFX off
       expect(screen.getByTestId('game-canvas').props.accessibilityState?.selected).toBe(false);
+    });
+  });
+
+  describe('Tap throttling (touch flood mitigation)', () => {
+    it('ignores marble drops issued faster than 60ms apart', () => {
+      // Logcat from build #9 showed 13 consecutive `Got DOWN touch before
+      // receiving UP or CANCEL` warnings during user spam-tapping. Our handler
+      // must drop frames faster than ~16 taps/sec so the gesture system can
+      // breathe and we don't spawn 60 marbles per second.
+      jest.useFakeTimers().setSystemTime(new Date('2026-01-01T00:00:00Z'));
+
+      const { spawnMarble: spawnSpy } = require('../../src/physics/Engine');
+      spawnSpy.mockClear?.();
+
+      const screen = render(<OnyxMarbles />);
+      fireEvent.press(screen.getByText('START PLAYING'));
+      const gameArea = screen.UNSAFE_getAllByType(TouchableOpacity)[0];
+      act(() => {
+        fireEvent(gameArea, 'layout', { nativeEvent: { layout: { width: 390, height: 600 } } });
+      });
+      fireEvent.changeText(screen.getByPlaceholderText('Enter guess...'), '20');
+      fireEvent.press(screen.getByText('SET PREDICTION'));
+
+      const canvas = screen.getByTestId('game-canvas');
+      const callsBefore = spawnSpy.mock?.calls?.length ?? 0;
+
+      // Hammer 10 taps in the same tick (simulates frame-rate-fast spam)
+      for (let i = 0; i < 10; i++) {
+        fireEvent(canvas, 'pressIn', {
+          nativeEvent: { locationX: 100 + i, locationY: 200 },
+        });
+      }
+
+      const callsAfter = spawnSpy.mock?.calls?.length ?? 0;
+      const spawned = callsAfter - callsBefore;
+      // With throttling we expect ≤2 spawns from 10 simultaneous taps.
+      // Without throttling we'd see 10.
+      expect(spawned).toBeLessThanOrEqual(2);
+      expect(spawned).toBeGreaterThanOrEqual(1); // first tap always wins
+
+      jest.useRealTimers();
     });
   });
 });

@@ -89,6 +89,7 @@ export default function OnyxMarbles() {
   const requestRef = useRef<number | undefined>(undefined);
   const lastInitRef = useRef<{ level: number; width: number } | null>(null);
   const overflowFiredRef = useRef<boolean>(false);
+  const lastTapAtRef = useRef<number>(0);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -207,6 +208,15 @@ export default function OnyxMarbles() {
 
   const handlePress = (evt: any) => {
     if (showGuessModal || overflowCount) return;
+
+    // Throttle rapid taps. Without this, the gesture system logs
+    // `Got DOWN touch before receiving UP or CANCEL` (build #9 logcat saw 13×
+    // in a row) and we spawn one marble per touch frame which both spams
+    // physics and makes the game feel unresponsive (queued momentum).
+    // 60ms window = ~16 taps/sec cap, well above human comfortable tapping.
+    const now = Date.now();
+    if (now - lastTapAtRef.current < 60) return;
+    lastTapAtRef.current = now;
 
     // Support both Web (nativeEvent) and App (nativeEvent/locationX).
     // CRITICAL: RN recycles the SyntheticEvent after onPress fires, so by the
@@ -385,7 +395,11 @@ export default function OnyxMarbles() {
         <Modal visible={showGuessModal} transparent animationType="fade">
           <BlurView intensity={visualEffectsEnabled ? 40 : 0} style={styles.modalOverlay}>
             <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalContent}>
-              <HelpCircle size={48} color="#6366F1" style={{ marginBottom: 20 }} />
+              <HelpCircle size={48} color="#6366F1" style={{ marginBottom: 14 }} />
+              <View style={styles.modalHud} testID="prediction-hud">
+                <Text style={styles.modalHudPill}>LEVEL {level + 1}</Text>
+                <Text style={styles.modalHudPill}>SCORE {bonusPoints}</Text>
+              </View>
               <Text style={styles.modalTitle}>Predict the Capacity</Text>
               <Text style={styles.modalSub}>How many marbles fit in this {currentLevelInfo.shape} bowl?</Text>
               <TextInput
@@ -531,6 +545,8 @@ const styles = StyleSheet.create({
   nextButtonText: { color: '#FFF', fontWeight: '800' },
   modalOverlay: { flex: 1, justifyContent: 'flex-start', alignItems: 'center', paddingTop: 80, zIndex: 50 },
   modalContent: { backgroundColor: 'rgba(30, 41, 59, 0.92)', width: '88%', padding: 22, borderRadius: 20, alignItems: 'center', borderWidth: 1, borderColor: '#334155' },
+  modalHud: { flexDirection: 'row', gap: 8, marginBottom: 10 },
+  modalHudPill: { backgroundColor: 'rgba(15, 23, 42, 0.8)', color: '#94A3B8', fontSize: 11, fontWeight: '700', paddingVertical: 4, paddingHorizontal: 10, borderRadius: 999, letterSpacing: 0.5 },
   modalTitle: { color: '#F8FAFC', fontSize: 18, fontWeight: '800', marginBottom: 6 },
   modalSub: { color: '#94A3B8', fontSize: 12, textAlign: 'center', marginBottom: 14 },
   input: { backgroundColor: '#0F172A', width: '100%', padding: 16, borderRadius: 12, color: '#F8FAFC', textAlign: 'center', fontSize: 18, fontWeight: '700', marginBottom: 20 },
