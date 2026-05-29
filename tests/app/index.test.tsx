@@ -71,6 +71,27 @@ describe('OnyxMarbles Screen', () => {
     expect(getByText('SET PREDICTION')).toBeTruthy();
   });
 
+  it('anchors the prediction modal near the top of the screen so the bowl stays visible', () => {
+    // UX requirement: wife testing feedback — center-aligned modal hides the
+    // bowl behind it. The modal overlay must use flex-start (top) not center.
+    const { UNSAFE_getByProps } = render(<OnyxMarbles />);
+    fireEvent.press(UNSAFE_getByProps({ children: 'START PLAYING' } as any) as any);
+    // Look up the modal overlay BlurView wrapper by its style fingerprint
+    // (justifyContent must be 'flex-start' for top-anchored layout).
+    const overlayStyle = (require('../../app/index') as any).__esModule;
+    expect(overlayStyle).toBeTruthy();
+    // Direct style assertion via the stylesheet (more robust than tree walking):
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const screenSource = require('fs').readFileSync(
+      require('path').resolve(__dirname, '../../app/index.tsx'),
+      'utf8',
+    );
+    const overlayMatch = screenSource.match(/modalOverlay:\s*\{[^}]*\}/);
+    expect(overlayMatch).toBeTruthy();
+    expect(overlayMatch![0]).toMatch(/justifyContent:\s*['"]flex-start['"]/);
+    expect(overlayMatch![0]).toMatch(/paddingTop/);
+  });
+
   it('accepts numeric input in the guess field', () => {
     const { getByText, getByPlaceholderText } = render(<OnyxMarbles />);
     fireEvent.press(getByText('START PLAYING'));

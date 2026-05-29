@@ -383,7 +383,7 @@ export default function OnyxMarbles() {
 
         {/* Guess Modal */}
         <Modal visible={showGuessModal} transparent animationType="fade">
-          <BlurView intensity={visualEffectsEnabled ? 100 : 0} style={styles.modalOverlay}>
+          <BlurView intensity={visualEffectsEnabled ? 40 : 0} style={styles.modalOverlay}>
             <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalContent}>
               <HelpCircle size={48} color="#6366F1" style={{ marginBottom: 20 }} />
               <Text style={styles.modalTitle}>Predict the Capacity</Text>
@@ -529,10 +529,10 @@ const styles = StyleSheet.create({
   bonusText: { color: '#10B981', fontSize: 24, fontWeight: '800', marginTop: 10, marginBottom: 30 },
   nextButton: { flexDirection: 'row', backgroundColor: '#6366F1', padding: 16, paddingHorizontal: 32, borderRadius: 32, alignItems: 'center', gap: 12 },
   nextButtonText: { color: '#FFF', fontWeight: '800' },
-  modalOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', zIndex: 50 },
-  modalContent: { backgroundColor: '#1E293B', width: '80%', padding: 30, borderRadius: 24, alignItems: 'center', borderWidth: 1, borderColor: '#334155' },
-  modalTitle: { color: '#F8FAFC', fontSize: 20, fontWeight: '800', marginBottom: 8 },
-  modalSub: { color: '#94A3B8', fontSize: 12, textAlign: 'center', marginBottom: 20 },
+  modalOverlay: { flex: 1, justifyContent: 'flex-start', alignItems: 'center', paddingTop: 80, zIndex: 50 },
+  modalContent: { backgroundColor: 'rgba(30, 41, 59, 0.92)', width: '88%', padding: 22, borderRadius: 20, alignItems: 'center', borderWidth: 1, borderColor: '#334155' },
+  modalTitle: { color: '#F8FAFC', fontSize: 18, fontWeight: '800', marginBottom: 6 },
+  modalSub: { color: '#94A3B8', fontSize: 12, textAlign: 'center', marginBottom: 14 },
   input: { backgroundColor: '#0F172A', width: '100%', padding: 16, borderRadius: 12, color: '#F8FAFC', textAlign: 'center', fontSize: 18, fontWeight: '700', marginBottom: 20 },
   submitButton: { backgroundColor: '#6366F1', width: '100%', padding: 16, borderRadius: 12, alignItems: 'center' },
   submitButtonText: { color: '#FFF', fontWeight: '800' },
