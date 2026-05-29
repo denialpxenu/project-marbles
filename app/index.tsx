@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, Dimensions, ImageBackground, Modal, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
+import { StyleSheet, View, Text, TouchableOpacity, Dimensions, ImageBackground, Modal, TextInput, KeyboardAvoidingView, Platform, Animated, PanResponder } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Matter from 'matter-js';
 import { createPhysicsEngine, spawnMarble, BowlShape } from '../src/physics/Engine';
@@ -60,6 +60,74 @@ function countInBowl(marbles: any[], centerX: number, centerY: number, radius: n
     if (dx * dx + dy * dy <= r2) count++;
   }
   return count;
+}
+
+// Initial Y offset of the prediction modal — pushes it below the top banner
+// (level title + skin name) so it doesn't cover the LEVEL/marble-count chrome.
+const INITIAL_MODAL_Y = 120;
+
+/**
+ * DraggablePredictionModal — the prediction card with finger-drag support.
+ *
+ * Why: the prediction modal sits on top of the play canvas. Players need to
+ * see the bowl behind it to estimate capacity, and wife testing flagged the
+ * static center-aligned position as obstructive. Pan with finger to move
+ * the card wherever feels right; position resets on close.
+ *
+ * The drag handle is a thin pill at the top of the card — using PanResponder
+ * on the entire card would steal focus from the TextInput. Restricting drag
+ * to the handle preserves the natural input focus + keyboard behavior.
+ */
+function DraggablePredictionModal({
+  children,
+  initialY = INITIAL_MODAL_Y,
+}: {
+  children: React.ReactNode;
+  initialY?: number;
+}) {
+  const pan = useRef(new Animated.ValueXY({ x: 0, y: initialY })).current;
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => {
+        pan.extractOffset();
+      },
+      onPanResponderMove: Animated.event([null, { dx: pan.x, dy: pan.y }], {
+        useNativeDriver: false,
+      }),
+      onPanResponderRelease: () => {
+        pan.flattenOffset();
+        // Soft bounds: clamp Y so the card never goes off-screen at the top
+        // (above the status bar) or completely below the screen.
+        const { height: screenH } = Dimensions.get('window');
+        const yVal = (pan.y as any)._value ?? 0;
+        const clampedY = Math.max(0, Math.min(yVal, screenH - 200));
+        if (clampedY !== yVal) {
+          Animated.spring(pan.y, { toValue: clampedY, useNativeDriver: false, friction: 7 }).start();
+        }
+      },
+    }),
+  ).current;
+
+  return (
+    <Animated.View
+      testID="prediction-card"
+      style={[
+        styles.modalContent,
+        { transform: [{ translateX: pan.x }, { translateY: pan.y }] },
+      ]}
+    >
+      <View
+        testID="prediction-drag-handle"
+        style={styles.dragHandle}
+        {...panResponder.panHandlers}
+      >
+        <View style={styles.dragHandleBar} />
+      </View>
+      {children}
+    </Animated.View>
+  );
 }
 
 export default function OnyxMarbles() {
@@ -398,7 +466,7 @@ export default function OnyxMarbles() {
         {/* Guess Modal */}
         <Modal visible={showGuessModal} transparent animationType="fade">
           <BlurView intensity={visualEffectsEnabled ? 40 : 0} style={styles.modalOverlay}>
-            <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalContent}>
+            <DraggablePredictionModal>
               <HelpCircle size={48} color="#6366F1" style={{ marginBottom: 14 }} />
               <View style={styles.modalHud} testID="prediction-hud">
                 <Text style={styles.modalHudPill}>LEVEL {level + 1}</Text>
@@ -418,7 +486,7 @@ export default function OnyxMarbles() {
               <TouchableOpacity style={styles.submitButton} onPress={submitGuess}>
                 <Text style={styles.submitButtonText}>SET PREDICTION</Text>
               </TouchableOpacity>
-            </KeyboardAvoidingView>
+            </DraggablePredictionModal>
           </BlurView>
         </Modal>
 
@@ -547,8 +615,13 @@ const styles = StyleSheet.create({
   bonusText: { color: '#10B981', fontSize: 24, fontWeight: '800', marginTop: 10, marginBottom: 30 },
   nextButton: { flexDirection: 'row', backgroundColor: '#6366F1', padding: 16, paddingHorizontal: 32, borderRadius: 32, alignItems: 'center', gap: 12 },
   nextButtonText: { color: '#FFF', fontWeight: '800' },
-  modalOverlay: { flex: 1, justifyContent: 'flex-start', alignItems: 'center', paddingTop: 80, zIndex: 50 },
-  modalContent: { backgroundColor: 'rgba(30, 41, 59, 0.92)', width: '88%', padding: 22, borderRadius: 20, alignItems: 'center', borderWidth: 1, borderColor: '#334155' },
+  // Overlay is just the dimmed/blurred backdrop. The draggable card handles
+  // its own initial Y offset via INITIAL_MODAL_Y, so we anchor at top-left
+  // and let the card transform itself into position.
+  modalOverlay: { flex: 1, alignItems: 'center', zIndex: 50 },
+  modalContent: { backgroundColor: 'rgba(30, 41, 59, 0.92)', width: '88%', paddingHorizontal: 22, paddingBottom: 22, paddingTop: 4, borderRadius: 20, alignItems: 'center', borderWidth: 1, borderColor: '#334155' },
+  dragHandle: { width: '100%', paddingVertical: 10, alignItems: 'center' },
+  dragHandleBar: { width: 44, height: 5, borderRadius: 3, backgroundColor: '#475569' },
   modalHud: { flexDirection: 'row', gap: 8, marginBottom: 10 },
   modalHudPill: { backgroundColor: 'rgba(15, 23, 42, 0.8)', color: '#94A3B8', fontSize: 11, fontWeight: '700', paddingVertical: 4, paddingHorizontal: 10, borderRadius: 999, letterSpacing: 0.5 },
   modalTitle: { color: '#F8FAFC', fontSize: 18, fontWeight: '800', marginBottom: 6 },

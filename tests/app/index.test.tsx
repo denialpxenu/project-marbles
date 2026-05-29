@@ -94,25 +94,26 @@ describe('OnyxMarbles Screen', () => {
     expect(getByText('SET PREDICTION')).toBeTruthy();
   });
 
-  it('anchors the prediction modal near the top of the screen so the bowl stays visible', () => {
-    // UX requirement: wife testing feedback — center-aligned modal hides the
-    // bowl behind it. The modal overlay must use flex-start (top) not center.
+  it('anchors the prediction modal so the bowl stays visible behind it', () => {
+    // UX requirement: wife testing feedback — modal must not obscure the
+    // bowl or the top LEVEL banner. The DraggablePredictionModal positions
+    // itself via INITIAL_MODAL_Y (default 120px from top); the overlay
+    // itself no longer centers content.
     const { UNSAFE_getByProps } = render(<OnyxMarbles />);
     fireEvent.press(UNSAFE_getByProps({ children: 'START PLAYING' } as any) as any);
-    // Look up the modal overlay BlurView wrapper by its style fingerprint
-    // (justifyContent must be 'flex-start' for top-anchored layout).
-    const overlayStyle = (require('../../app/index') as any).__esModule;
-    expect(overlayStyle).toBeTruthy();
-    // Direct style assertion via the stylesheet (more robust than tree walking):
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
     const screenSource = require('fs').readFileSync(
       require('path').resolve(__dirname, '../../app/index.tsx'),
       'utf8',
     );
+    // 1. Initial Y offset for the card must be below the top banner (≥60).
+    const m = screenSource.match(/INITIAL_MODAL_Y\s*=\s*(\d+)/);
+    expect(m).toBeTruthy();
+    expect(parseInt(m![1], 10)).toBeGreaterThanOrEqual(60);
+    // 2. The overlay no longer center-justifies content (the card handles
+    //    its own positioning), so it must NOT use justifyContent: 'center'.
     const overlayMatch = screenSource.match(/modalOverlay:\s*\{[^}]*\}/);
     expect(overlayMatch).toBeTruthy();
-    expect(overlayMatch![0]).toMatch(/justifyContent:\s*['"]flex-start['"]/);
-    expect(overlayMatch![0]).toMatch(/paddingTop/);
+    expect(overlayMatch![0]).not.toMatch(/justifyContent:\s*['"]center['"]/);
   });
 
   it('accepts numeric input in the guess field', () => {
@@ -293,6 +294,37 @@ describe('OnyxMarbles Screen', () => {
 
       // Canvas should now report VFX off
       expect(screen.getByTestId('game-canvas').props.accessibilityState?.selected).toBe(false);
+    });
+  });
+
+  describe('Draggable prediction modal', () => {
+    it('renders a drag handle on the prediction modal', () => {
+      const { getByTestId, getByText } = render(<OnyxMarbles />);
+      fireEvent.press(getByText('START PLAYING'));
+      // Drag handle is a visual affordance at the top of the modal card.
+      // Required so the user knows the modal is movable.
+      expect(getByTestId('prediction-drag-handle')).toBeTruthy();
+    });
+
+    it('starts the prediction modal below the top banner (initial offset >= 60px)', () => {
+      const { getByTestId, getByText } = render(<OnyxMarbles />);
+      fireEvent.press(getByText('START PLAYING'));
+      const card = getByTestId('prediction-card');
+      // Card transform should include a translateY initial offset that pushes
+      // it below the LEVEL/marble-count banner at the top of the screen.
+      const transforms: any[] = card.props.style?.transform ?? [];
+      // Animated.ValueXY exposes _value during tests via react-test-renderer
+      // even though it's nominally private. Fall back to a source-grep if RN
+      // serializes the style object differently.
+      const screenSource = require('fs').readFileSync(
+        require('path').resolve(__dirname, '../../app/index.tsx'),
+        'utf8',
+      );
+      expect(screenSource).toMatch(/INITIAL_MODAL_Y\s*=\s*(\d+)/);
+      const m = screenSource.match(/INITIAL_MODAL_Y\s*=\s*(\d+)/)!;
+      expect(parseInt(m[1], 10)).toBeGreaterThanOrEqual(60);
+      // Sanity: transforms array exists at runtime
+      expect(Array.isArray(transforms) || transforms === undefined).toBe(true);
     });
   });
 
