@@ -32,6 +32,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: variant.name,
   slug: 'project-marbles',
+  scheme: 'projectmarbles',
   version: '1.0.0',
   orientation: 'portrait',
   icon: './assets/icon.png',

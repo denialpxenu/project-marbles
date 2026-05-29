@@ -104,9 +104,22 @@ export interface MonetizationApi {
 const MonetizationContext = createContext<MonetizationApi | null>(null);
 
 // ─── Runtime SDK loader ───────────────────────────────────────────────
-// We use `require` not `import` so it tolerates missing modules.
-// Jest sets JEST_WORKER_ID — force stub there even if SDKs exist.
-const IS_TEST = typeof process !== 'undefined' && !!process.env.JEST_WORKER_ID;
+// Skip native module loads when:
+//   - Jest (JEST_WORKER_ID set)
+//   - Expo Go (Constants.appOwnership === 'expo' — no native modules)
+//   - require() throws (modules not installed)
+// In any of these cases we run in stub mode so the rest of the app loads.
+let IS_TEST = typeof process !== 'undefined' && !!process.env.JEST_WORKER_ID;
+let IS_EXPO_GO = false;
+try {
+  // Lazy require so this file is still importable in pure Node tests
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const Constants = require('expo-constants').default;
+  IS_EXPO_GO = Constants?.appOwnership === 'expo';
+} catch {
+  // expo-constants unavailable (Node/Jest) — treat as not Expo Go
+}
+const SKIP_NATIVE = IS_TEST || IS_EXPO_GO;
 
 interface NativeIAP {
   initConnection: () => Promise<unknown>;
@@ -137,7 +150,7 @@ interface RewardedAdInst extends InterstitialAdInst {
 let nativeIAP: NativeIAP | null = null;
 let nativeAds: NativeAds | null = null;
 
-if (!IS_TEST) {
+if (!SKIP_NATIVE) {
   try { nativeIAP = require('react-native-iap') as NativeIAP; } catch { /* not installed */ }
   try { nativeAds = require('react-native-google-mobile-ads') as NativeAds; } catch { /* not installed */ }
 }
@@ -145,7 +158,7 @@ if (!IS_TEST) {
 // ─── Provider ─────────────────────────────────────────────────────────
 export function MonetizationProvider({
   children,
-  enabled = !IS_TEST,
+  enabled = !SKIP_NATIVE,
 }: {
   children: ReactNode;
   enabled?: boolean;

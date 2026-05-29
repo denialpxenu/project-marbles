@@ -45,3 +45,4 @@ yarn-error.*
 *.keystore
 *.jks
 app.json.bak
+.build-errors/
