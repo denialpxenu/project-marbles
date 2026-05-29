@@ -1,8 +1,8 @@
 import React from 'react';
 import { render as rtlRender, fireEvent, act } from '@testing-library/react-native';
 import { TouchableOpacity } from 'react-native';
-import OnyxMarbles from './index';
-import { MonetizationProvider } from '../src/monetization/MonetizationProvider';
+import OnyxMarbles from '../../app/index';
+import { MonetizationProvider } from '../../src/monetization/MonetizationProvider';
 
 // Auto-wrap every render in MonetizationProvider so OnyxMarbles can use the hook
 const render: typeof rtlRender = (ui, options) =>
@@ -24,7 +24,7 @@ jest.mock('expo-haptics', () => ({
   NotificationFeedbackType: { Success: 0 },
 }));
 
-jest.mock('../src/lib/supabase', () => ({
+jest.mock('../../src/lib/supabase', () => ({
   supabase: {
     auth: {
       getSession: jest.fn(() => Promise.resolve({ data: { session: null } })),
