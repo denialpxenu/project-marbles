@@ -16,6 +16,8 @@
 ## Next up
 
 ## Queued
+- [ ] **Inverted-gravity secret level** — unlock at level 5+? Marbles fall UP and player must flip phone upside-down to bowl them. Tilt Gravity becomes the *required* mechanic, not optional. Detection: `world.gravity.y < 0` (already supported by TiltGravity passthrough — just feed inverted accel sample, or apply a level-multiplier in the engine tick).
+- [ ] **Multiplayer bowl-flip griefing** — opponent in a multiplayer session can tap a "flip the bowl" power-up. Other player's bowl inverts for N seconds. Hooks into existing Supabase realtime channel; payload = `{ playerId, action: 'flip-bowl', durationMs }`. Sender's tilt input continues to drive their OWN bowl; only the *target's* gravity multiplier flips.
 - [ ] Level 2+ bowl shapes (`irregular` already in BowlShape enum, unused)
 - [ ] Multiplayer realtime (Supabase wired but bypassed)
 - [ ] OTA content packs (cosmetic Zen marble set as first pack)

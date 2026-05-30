@@ -30,11 +30,17 @@
  *
  * Tuning history:
  *   - 0.15 (build #20): too sluggish — user-reported tilt response was slow
- *   - 0.35 (current): reaches 95% of target in ~8 ticks (~130ms at 60Hz),
- *     fast enough to feel responsive but still smooth enough to mask raw
- *     sensor jitter
+ *   - 0.35: better but still slow for puzzle-mechanic use cases (gravity
+ *     reversal, multiplayer bowl-flip) where players make big deliberate
+ *     motions and want immediate feedback
+ *   - 0.6 (current): 95% response in ~4 ticks (~65ms at 60Hz). Near-instant
+ *     but still smooths the worst raw-sensor jitter. Right tuning for the
+ *     planned "flip phone to invert gravity" secret level mechanic.
+ *
+ * If a level designer wants a different feel (e.g. extra-floaty for a
+ * "zero-g bonus level"), pass a custom `smoothing` value to createTiltGravity.
  */
-export const DEFAULT_SMOOTHING = 0.35;
+export const DEFAULT_SMOOTHING = 0.6;
 
 /**
  * Magnitudes below this threshold (in g) are zeroed out on each axis.
