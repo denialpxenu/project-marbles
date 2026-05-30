@@ -1,4 +1,4 @@
-import { calculateBonusPoints, isOverflowing } from './gameLogic';
+import { calculateBonusPoints, isOverflowing, countInBowl } from './gameLogic';
 
 type Marble = {
   position: { x: number; y: number };
@@ -146,3 +146,71 @@ describe('isOverflowing', () => {
     expect(isOverflowing(marbles, rimY, centerX, radius, 'hexagon')).toBe(false);
   });
 });
+
+describe('countInBowl', () => {
+  // Geometry: bowl is a circle of radius `radius` centered at (centerX, centerY).
+  // A marble has its own circleRadius. We count any marble whose CENTER lies
+  // within `radius - margin` of the bowl center — i.e. mostly inside, with a
+  // small inward allowance so a marble resting against the wall still counts.
+  //
+  // Old impl (build #20 and earlier) had three bugs:
+  //   1. `if (m.position.y < centerY) continue` excluded the TOP HALF of the bowl
+  //   2. No marble-radius accounting (used center point, not body)
+  //   3. No hysteresis — marbles vibrating near the boundary flipped the count
+  //      up and down on every tick (user-reported in build #20).
+  const centerX = 200;
+  const centerY = 400;
+  const radius = 100;
+  const marbleR = 14;
+
+  const marble = (x: number, y: number, r = marbleR) => ({
+    position: { x, y },
+    circleRadius: r,
+  });
+
+  it('counts a marble settled at the bowl bottom', () => {
+    expect(countInBowl([marble(centerX, centerY + 80)], centerX, centerY, radius)).toBe(1);
+  });
+
+  it('counts a marble in the UPPER half of the bowl (regression: old bug skipped these)', () => {
+    // Build #20 wild bug: marbles stacked above the bowl center were not
+    // counted because the old impl used `if (m.position.y < centerY) continue`.
+    // A marble inside the bowl whose center is ABOVE the bowl center must count.
+    expect(countInBowl([marble(centerX, centerY - 50)], centerX, centerY, radius)).toBe(1);
+  });
+
+  it('counts marbles stacked vertically up the inside of the bowl', () => {
+    const stack = [
+      marble(centerX, centerY + 80),
+      marble(centerX, centerY + 50),
+      marble(centerX, centerY + 20),
+      marble(centerX, centerY - 10),
+      marble(centerX, centerY - 40),
+    ];
+    expect(countInBowl(stack, centerX, centerY, radius)).toBe(5);
+  });
+
+  it('does NOT count a marble whose center is well outside the bowl', () => {
+    expect(countInBowl([marble(centerX + radius + 50, centerY)], centerX, centerY, radius)).toBe(0);
+  });
+
+  it('does NOT count a marble fully above the rim and floating away', () => {
+    // A marble center 2*radius ABOVE bowl center is not in the bowl.
+    expect(countInBowl([marble(centerX, centerY - radius - 50)], centerX, centerY, radius)).toBe(0);
+  });
+
+  it('counts a marble resting against the inside of the wall (within radius - small margin)', () => {
+    // Marble center sits one marble-radius inside the bowl wall. Should count.
+    expect(countInBowl([marble(centerX + radius - marbleR, centerY)], centerX, centerY, radius)).toBe(1);
+  });
+
+  it('handles empty input', () => {
+    expect(countInBowl([], centerX, centerY, radius)).toBe(0);
+  });
+
+  it('handles marbles with no circleRadius (uses sensible default)', () => {
+    // Engine usually populates circleRadius; tolerate absence for robustness.
+    expect(countInBowl([{ position: { x: centerX, y: centerY + 40 } }], centerX, centerY, radius)).toBe(1);
+  });
+});
+

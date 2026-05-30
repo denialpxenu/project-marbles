@@ -8,7 +8,7 @@ import { supabase, logTap } from '../src/lib/supabase';
 import Auth from '../src/components/Auth';
 import * as Haptics from 'expo-haptics';
 import { BlurView } from 'expo-blur';
-import { calculateBonusPoints, isOverflowing } from '../src/utils/gameLogic';
+import { calculateBonusPoints, isOverflowing, countInBowl } from '../src/utils/gameLogic';
 import { Zap, Palette, HelpCircle, ArrowRight, LogOut, Cloud } from 'lucide-react-native';
 import { Session } from '@supabase/supabase-js';
 import { Svg, Path } from 'react-native-svg';
@@ -51,19 +51,6 @@ const colors = {
   glassStroke: 'rgba(103, 232, 249, 0.8)',
   glassInner: 'rgba(103, 232, 249, 0.06)',
 };
-
-/** Pure helper: count marbles inside the bowl. Does not mutate the bodies. */
-function countInBowl(marbles: any[], centerX: number, centerY: number, radius: number): number {
-  const r2 = radius * radius * 1.05;
-  let count = 0;
-  for (const m of marbles) {
-    if (m.position.y < centerY) continue;
-    const dx = m.position.x - centerX;
-    const dy = m.position.y - centerY;
-    if (dx * dx + dy * dy <= r2) count++;
-  }
-  return count;
-}
 
 // Initial Y offset of the prediction modal — pushes it well below the top
 // banner (level title + skin name) AND the LEVEL/marble-count pill row so

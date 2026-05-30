@@ -4,6 +4,48 @@ export type Marble = {
   circleRadius?: number;
 };
 
+/**
+ * Count marbles inside the bowl. Pure function — does not mutate bodies.
+ *
+ * Geometry: bowl is a circle of `radius` centered at (centerX, centerY).
+ * We count any marble whose CENTER lies within (radius - INNER_MARGIN) of
+ * the bowl center.
+ *
+ * Why full-circle and not lower-half:
+ *   The original impl had `if (m.position.y < centerY) continue` which
+ *   excluded the entire top half of the bowl. Marbles stacked above the
+ *   bowl's geometric center (which is normal — bowls fill from the bottom
+ *   up, and a typical pile of 5+ marbles already extends above center)
+ *   were invisible to the counter. User-reported in build #20.
+ *
+ * Why the small INNER_MARGIN:
+ *   Without it, marbles vibrating slightly against the wall (a known
+ *   matter.js artifact at the rim where the static bowl segments meet
+ *   the dynamic marble bodies) cross the `radius` threshold on every
+ *   physics tick, flickering the count up and down. The margin gives
+ *   the boundary a stable inset where wall-contact jitter stays inside.
+ *   8px ≈ 0.5 marble-radius, plenty to mask the jitter, small enough
+ *   not to under-count marbles that are genuinely settled at the rim.
+ */
+const INNER_MARGIN = 8;
+
+export const countInBowl = (
+  marbles: { position: { x: number; y: number }; circleRadius?: number }[],
+  centerX: number,
+  centerY: number,
+  radius: number,
+): number => {
+  const effective = radius - INNER_MARGIN;
+  const r2 = effective * effective;
+  let count = 0;
+  for (const m of marbles) {
+    const dx = m.position.x - centerX;
+    const dy = m.position.y - centerY;
+    if (dx * dx + dy * dy <= r2) count++;
+  }
+  return count;
+};
+
 type BowlShape = 'circle' | 'square' | 'hexagon';
 
 const SHAPE_RULES: Record<BowlShape, {
