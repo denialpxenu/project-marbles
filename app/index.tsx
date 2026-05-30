@@ -197,6 +197,17 @@ export default function OnyxMarbles() {
   // value inside the physics tick.
   const tiltGravityRef = useRef(createTiltGravity());
 
+  // Ref mirror of tiltGravityEnabled. The physics RAF closure is created
+  // inside the engine-setup effect and captures the variable at engine-
+  // creation time — without this ref, toggling the setting at runtime does
+  // nothing on the current level (only takes effect when the level changes
+  // and the engine is re-built). Build #20 wild bug: gravity toggle did
+  // nothing on level 1, "worked" on level 2 for exactly this reason.
+  const tiltGravityEnabledRef = useRef(tiltGravityEnabled);
+  useEffect(() => {
+    tiltGravityEnabledRef.current = tiltGravityEnabled;
+  }, [tiltGravityEnabled]);
+
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       // handleSwipe with synthetic dx=MIN_SWIPE_DX+1 (real swipe distance is
@@ -301,12 +312,25 @@ export default function OnyxMarbles() {
     overflowFiredRef.current = false;
 
     const update = () => {
-      // Apply tilt-gravity if enabled. When disabled we leave engine.gravity
-      // alone so matter.js's default (0, 1) keeps the original feel.
-      if (tiltGravityEnabled) {
+      // Apply tilt-gravity if enabled. Read from the ref, NOT the captured
+      // `tiltGravityEnabled` variable — see comment on tiltGravityEnabledRef
+      // for the stale-closure rationale. When disabled, snap back to fixed-
+      // down (0, 1.4) so the bowl isn't left with whatever tilt vector the
+      // user last had when they turned the feature off mid-game.
+      //
+      // matter.js reads gravity from world.gravity, NOT engine.gravity
+      // (Engine.create sets engine.world.gravity = {x:0,y:1}). Build #20
+      // also wrote to the wrong property — the user-reported "marbles flew
+      // up" bug was actually mostly the sign flip below, since both reads
+      // landed on different objects. Now we write to world.gravity.
+      const w = setup.world as any;
+      if (tiltGravityEnabledRef.current) {
         const g = tiltGravityRef.current.getGravity();
-        setup.engine.gravity.x = g.gx;
-        setup.engine.gravity.y = g.gy;
+        w.gravity.x = g.gx;
+        w.gravity.y = g.gy;
+      } else {
+        w.gravity.x = 0;
+        w.gravity.y = 1.4; // matches createPhysicsEngine() default
       }
       Matter.Engine.update(setup.engine, 1000 / 60);
       const allMarbles: any[] = setup.world.bodies.filter((b: any) => b.label === 'marble');

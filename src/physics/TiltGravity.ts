@@ -5,16 +5,19 @@
  * See TiltGravity.test.ts for the behavioral contract.
  *
  * Coordinate systems:
- *   - Accelerometer (Expo): +x right, +y up, +z out of screen. Units of g.
- *     Phone upright at rest reads roughly (0, -1, 0). Phone flat face-up
- *     reads roughly (0, 0, -1).
- *   - matter.js gravity: +x right, +y DOWN. So we negate the y axis.
- *     The x axis matches in sign but the *physical* meaning is also opposite
- *     (positive accelerometer x = phone tilted right = marbles slide LEFT
- *     because gravity now points left in screen frame). So we negate x too.
+ *   - Expo Accelerometer on Android (verified Pixel 9 Pro, build #20):
+ *       Phone upright in portrait → sample (0, +1, 0)
+ *       Phone face-up flat → sample (0, 0, +1)
+ *       Right side dips down → x positive
+ *   - matter.js gravity: +x right (screen), +y DOWN (screen).
  *
- * The mapping is therefore: (ax, ay, az) → gravity (-ax, -ay) * scale,
- * after LPF + deadzone.
+ * These two frames match directly. NO axis negation. (Build #20 originally
+ * negated both axes based on a wrong-direction assumption, causing marbles
+ * to fly UP out of the bowl. The "marbles fly UP regression" test locks
+ * this in.)
+ *
+ * The mapping is therefore: (ax, ay, az) → gravity (ax, ay) * scale,
+ * after LPF + deadzone. z is ignored (out-of-screen-plane).
  */
 
 /** LPF coefficient. 1 = no smoothing (snap to target). Lower = slower. */
@@ -71,10 +74,12 @@ export function createTiltGravity(opts: TiltGravityOptions = {}): TiltGravity {
 
   return {
     update(sample: AccelSample): void {
-      // Apply deadzone to each axis independently. Then flip both axes
-      // (see header comment for coordinate-system rationale).
-      const tx = Math.abs(sample.x) < deadZone ? 0 : -sample.x * scale;
-      const ty = Math.abs(sample.y) < deadZone ? 0 : -sample.y * scale;
+      // Per-axis deadzone (reject sub-threshold jitter), then direct
+      // passthrough — Expo's accelerometer and matter.js share the same
+      // sign convention on Android. (Build #20 wrongly negated both axes;
+      // see header for the wild bug that fixed.)
+      const tx = Math.abs(sample.x) < deadZone ? 0 : sample.x * scale;
+      const ty = Math.abs(sample.y) < deadZone ? 0 : sample.y * scale;
       // Single-pole LPF: new = old + α*(target - old)
       gx = gx + smoothing * (tx - gx);
       gy = gy + smoothing * (ty - gy);
