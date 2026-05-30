@@ -15,6 +15,8 @@ import { Svg, Path } from 'react-native-svg';
 import { useMonetization } from '../src/monetization/MonetizationProvider';
 import { playCue } from '../src/audio/SoundManager';
 import { createSwipeExitDetector } from '../src/exit/SwipeExitDetector';
+import { createTiltGravity } from '../src/physics/TiltGravity';
+import { Accelerometer } from 'expo-sensors';
 
 const { width, height } = Dimensions.get('window');
 
@@ -157,6 +159,9 @@ export default function OnyxMarbles() {
   const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [visualEffectsEnabled, setVisualEffectsEnabled] = useState(true);
+  // Opt-in: phone-tilt-driven gravity. Off by default so the existing
+  // fixed-down feel is preserved for new users; toggle in Settings.
+  const [tiltGravityEnabled, setTiltGravityEnabled] = useState(false);
 
   const requestRef = useRef<number | undefined>(undefined);
   const lastInitRef = useRef<{ level: number; width: number } | null>(null);
@@ -186,6 +191,12 @@ export default function OnyxMarbles() {
     })
   );
 
+  // Tilt-gravity smoother. The ref persists across renders so the LPF
+  // doesn't reset on every re-render. We push fresh samples into it from
+  // the Accelerometer subscription effect below, and read its current
+  // value inside the physics tick.
+  const tiltGravityRef = useRef(createTiltGravity());
+
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       // handleSwipe with synthetic dx=MIN_SWIPE_DX+1 (real swipe distance is
@@ -205,6 +216,24 @@ export default function OnyxMarbles() {
     });
     return () => sub.remove();
   }, []);
+
+  // Accelerometer subscription. Active only when tilt-gravity is enabled,
+  // so users who keep it off pay zero battery/CPU cost. 60Hz update interval
+  // matches our physics tick — anything faster wastes samples between ticks
+  // and just feeds the LPF redundant data.
+  useEffect(() => {
+    if (!tiltGravityEnabled) {
+      // Disabling resets to fixed-down so the next physics tick gets a
+      // clean (0,1) gravity, not a stale tilted vector.
+      tiltGravityRef.current.reset();
+      return;
+    }
+    Accelerometer.setUpdateInterval(1000 / 60);
+    const sub = Accelerometer.addListener((sample) => {
+      tiltGravityRef.current.update(sample);
+    });
+    return () => sub.remove();
+  }, [tiltGravityEnabled]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -272,6 +301,13 @@ export default function OnyxMarbles() {
     overflowFiredRef.current = false;
 
     const update = () => {
+      // Apply tilt-gravity if enabled. When disabled we leave engine.gravity
+      // alone so matter.js's default (0, 1) keeps the original feel.
+      if (tiltGravityEnabled) {
+        const g = tiltGravityRef.current.getGravity();
+        setup.engine.gravity.x = g.gx;
+        setup.engine.gravity.y = g.gy;
+      }
       Matter.Engine.update(setup.engine, 1000 / 60);
       const allMarbles: any[] = setup.world.bodies.filter((b: any) => b.label === 'marble');
       setMarbles(allMarbles);
@@ -580,6 +616,19 @@ export default function OnyxMarbles() {
                     <Text style={styles.menuLabel}>Visual Effects</Text>
                     <View style={[styles.radio, visualEffectsEnabled && styles.radioOn]}>
                       {visualEffectsEnabled && <View style={styles.radioDot} />}
+                    </View>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    testID="tilt-gravity-toggle"
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: tiltGravityEnabled }}
+                    style={styles.menuRow}
+                    onPress={() => setTiltGravityEnabled(v => !v)}
+                  >
+                    <Text style={styles.menuLabel}>Tilt Gravity</Text>
+                    <View style={[styles.radio, tiltGravityEnabled && styles.radioOn]}>
+                      {tiltGravityEnabled && <View style={styles.radioDot} />}
                     </View>
                   </TouchableOpacity>
 

@@ -10,9 +10,10 @@
 - [x] Modal initial Y bumped 120 → 180 (wife: still covering header in #16)
 - [x] Double edge-swipe to exit (`BackHandler.exitApp` via SwipeExitDetector)
 - [x] First EAS Update published to `preview` channel (group `7789fbc6`); `updates.enabled` now `VARIANT !== 'development'` so #19+ preview APKs check on boot
+- [x] BackHandler-based double-press exit (Android system back gesture replaces broken PanResponder edge bands)
+- [x] Accelerometer-driven gravity — Settings toggle "Tilt Gravity", LPF α=0.15, deadZone=0.05g, opt-in (off by default)
 
 ## Next up
-- [ ] **Accelerometer-driven gravity** — rotating the phone keeps real-world gravity direction. `expo-sensors` `Accelerometer.addListener` → `engine.gravity.x/y`. Low-pass filter at ~5Hz to kill jitter. Settings toggle since some prefer fixed-down.
 
 ## Queued
 - [ ] Level 2+ bowl shapes (`irregular` already in BowlShape enum, unused)

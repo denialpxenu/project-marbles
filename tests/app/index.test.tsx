@@ -49,6 +49,14 @@ jest.mock('expo-blur', () => ({
   BlurView: ({ children }: any) => <>{children}</>,
 }));
 
+jest.mock('expo-sensors', () => ({
+  Accelerometer: {
+    setUpdateInterval: jest.fn(),
+    addListener: jest.fn(() => ({ remove: jest.fn() })),
+    removeAllListeners: jest.fn(),
+  },
+}));
+
 jest.mock('expo-av', () => ({
   Audio: {
     setAudioModeAsync: jest.fn(() => Promise.resolve()),
@@ -248,6 +256,17 @@ describe('OnyxMarbles Screen', () => {
       fireEvent.press(toggle);
       const newState = screen.getByTestId('vfx-toggle').props.accessibilityState?.checked;
       expect(newState).not.toBe(initialState);
+    });
+
+    it('shows a Tilt Gravity toggle, defaults OFF, and flips when pressed', () => {
+      const screen = openMenu();
+      expect(screen.getByText('Tilt Gravity')).toBeTruthy();
+      const toggle = screen.getByTestId('tilt-gravity-toggle');
+      // Opt-in feature — defaults to off to preserve fixed-gravity feel.
+      expect(toggle.props.accessibilityState?.checked).toBe(false);
+      fireEvent.press(toggle);
+      const after = screen.getByTestId('tilt-gravity-toggle').props.accessibilityState?.checked;
+      expect(after).toBe(true);
     });
 
     it('shows a Credits button in the menu', () => {
