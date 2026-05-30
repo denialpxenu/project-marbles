@@ -2,22 +2,27 @@
  * TiltGravity — pure mapping from device accelerometer sample to matter.js
  * gravity vector, with single-pole low-pass filter and dead zone.
  *
- * See TiltGravity.test.ts for the behavioral contract.
+ * See TiltGravity.test.ts for the behavioral contract and full coordinate
+ * derivation. Short version:
  *
- * Coordinate systems:
- *   - Expo Accelerometer on Android (verified Pixel 9 Pro, build #20):
- *       Phone upright in portrait → sample (0, +1, 0)
- *       Phone face-up flat → sample (0, 0, +1)
- *       Right side dips down → x positive
- *   - matter.js gravity: +x right (screen), +y DOWN (screen).
+ *   Android accelerometer in portrait: +X = right edge, +Y = top edge.
+ *   matter.js screen frame: +x = right, +y = DOWN.
  *
- * These two frames match directly. NO axis negation. (Build #20 originally
- * negated both axes based on a wrong-direction assumption, causing marbles
- * to fly UP out of the bowl. The "marbles fly UP regression" test locks
- * this in.)
+ *   CCW rotation (top tilts left from user view) → device left edge dips
+ *   lower → marbles must slide LEFT on screen → gx < 0.
+ *   But CCW rotation also makes ax POSITIVE (right edge tips upward,
+ *   per Android sensor right-hand rule).
+ *   Therefore: gx = -ax. (Negate X.)
  *
- * The mapping is therefore: (ax, ay, az) → gravity (ax, ay) * scale,
- * after LPF + deadzone. z is ignored (out-of-screen-plane).
+ *   Y axis: phone upright reads ay = +1, and matter.js wants +1 to mean
+ *   "gravity points down on screen". Direct passthrough.
+ *
+ *   Mapping: (ax, ay, az) → gravity (-ax, +ay) * scale.
+ *
+ * Bug history (don't repeat):
+ *   - Build #20: negated BOTH → marbles flew up
+ *   - OTA d49c7463: negated NEITHER → wrong X direction
+ *   - Current: negate X only
  */
 
 /** LPF coefficient. 1 = no smoothing (snap to target). Lower = slower. */
@@ -74,11 +79,11 @@ export function createTiltGravity(opts: TiltGravityOptions = {}): TiltGravity {
 
   return {
     update(sample: AccelSample): void {
-      // Per-axis deadzone (reject sub-threshold jitter), then direct
-      // passthrough — Expo's accelerometer and matter.js share the same
-      // sign convention on Android. (Build #20 wrongly negated both axes;
-      // see header for the wild bug that fixed.)
-      const tx = Math.abs(sample.x) < deadZone ? 0 : sample.x * scale;
+      // Per-axis deadzone (reject sub-threshold jitter). X is negated
+      // (Android device-frame +X is the right edge; CCW rotation makes
+      // ax positive, but marbles should slide LEFT in that case — see
+      // header coordinate derivation). Y is direct passthrough.
+      const tx = Math.abs(sample.x) < deadZone ? 0 : -sample.x * scale;
       const ty = Math.abs(sample.y) < deadZone ? 0 : sample.y * scale;
       // Single-pole LPF: new = old + α*(target - old)
       gx = gx + smoothing * (tx - gx);
