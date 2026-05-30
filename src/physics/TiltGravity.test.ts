@@ -39,11 +39,11 @@ import {
 } from './TiltGravity';
 
 describe('TiltGravity', () => {
-  it('starts at fixed-down gravity (gx=0, gy=1)', () => {
+  it('starts at fixed-down gravity (gx=0, gy=scale)', () => {
     const tg = createTiltGravity();
     const g = tg.getGravity();
     expect(g.gx).toBe(0);
-    expect(g.gy).toBe(1);
+    expect(g.gy).toBe(DEFAULT_GRAVITY_SCALE);
   });
 
   it('upright phone (y=+1) → gravity straight down (gy positive)', () => {
@@ -106,13 +106,13 @@ describe('TiltGravity', () => {
     expect(tg.getGravity().gx).not.toBe(0);
   });
 
-  it('reset() returns to fixed-down gravity (gx=0, gy=1)', () => {
+  it('reset() returns to fixed-down gravity (gx=0, gy=scale)', () => {
     const tg = createTiltGravity({ smoothing: 1 });
     tg.update({ x: 0.5, y: 0.5, z: 0 });
     tg.reset();
     const g = tg.getGravity();
     expect(g.gx).toBe(0);
-    expect(g.gy).toBe(1);
+    expect(g.gy).toBe(DEFAULT_GRAVITY_SCALE);
   });
 
   it('handles phone-flat-on-table (z dominant) without exploding', () => {

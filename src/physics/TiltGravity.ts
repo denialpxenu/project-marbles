@@ -25,8 +25,16 @@
  *   - Current: negate X only
  */
 
-/** LPF coefficient. 1 = no smoothing (snap to target). Lower = slower. */
-export const DEFAULT_SMOOTHING = 0.15;
+/**
+ * LPF coefficient. 1 = no smoothing (snap to target). Lower = slower response.
+ *
+ * Tuning history:
+ *   - 0.15 (build #20): too sluggish — user-reported tilt response was slow
+ *   - 0.35 (current): reaches 95% of target in ~8 ticks (~130ms at 60Hz),
+ *     fast enough to feel responsive but still smooth enough to mask raw
+ *     sensor jitter
+ */
+export const DEFAULT_SMOOTHING = 0.35;
 
 /**
  * Magnitudes below this threshold (in g) are zeroed out on each axis.
@@ -36,11 +44,16 @@ export const DEFAULT_SMOOTHING = 0.15;
 export const DEFAULT_DEAD_ZONE = 0.05;
 
 /**
- * matter.js engine.gravity is unitless; 1.0 ≈ Earth gravity in its native
- * scale. Keeping this at 1.0 matches the existing fixed-down feel exactly,
- * so users toggling between modes don't see a "marbles got heavier" jump.
+ * matter.js gravity scale. Must match the fixed-gravity baseline in
+ * `Engine.ts` (`world.gravity.y = 1.4`) so toggling Tilt Gravity on/off
+ * doesn't change the perceived weight of the marbles — only the direction.
+ *
+ * Tuning history:
+ *   - 1.0 (build #20): marbles felt 30% lighter when tilt was on. Combined
+ *     with the slow LPF (0.15), this made the whole feature feel sluggish.
+ *   - 1.4 (current): matches Engine.ts baseline.
  */
-export const DEFAULT_GRAVITY_SCALE = 1.0;
+export const DEFAULT_GRAVITY_SCALE = 1.4;
 
 export interface AccelSample {
   x: number;
