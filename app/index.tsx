@@ -17,6 +17,13 @@ import { playCue } from '../src/audio/SoundManager';
 import { createSwipeExitDetector } from '../src/exit/SwipeExitDetector';
 import { createTiltGravity } from '../src/physics/TiltGravity';
 import { Accelerometer } from 'expo-sensors';
+import * as Updates from 'expo-updates';
+import Constants from 'expo-constants';
+
+// Version line for OTA verification — shown in Credits.
+// Build version comes from app.json; updateId is the EAS Update group ID (or "embedded" pre-OTA).
+const APP_VERSION = (Constants.expoConfig?.version as string | undefined) ?? '1.0.0';
+const OTA_TAG = 'v1.0.0+ota1'; // bump this each OTA push so users can see "is the update on?"
 
 const { width, height } = Dimensions.get('window');
 
@@ -674,6 +681,12 @@ export default function OnyxMarbles() {
                   <Text style={styles.creditsBody}>Project Marbles</Text>
                   <Text style={styles.creditsBy}>by Onyx Moon</Text>
                   <Text style={styles.creditsCopy}>© Onyx Moon LLC</Text>
+                  <Text style={styles.creditsVersion} testID="credits-version">
+                    {APP_VERSION} · {OTA_TAG}
+                  </Text>
+                  <Text style={styles.creditsUpdateId} testID="credits-update-id">
+                    {Updates.updateId ? `update ${Updates.updateId.slice(0, 8)}` : 'embedded build'}
+                  </Text>
                   <TouchableOpacity
                     testID="credits-back"
                     style={styles.menuCloseBtn}
@@ -757,5 +770,7 @@ const styles = StyleSheet.create({
   menuCloseText: { color: '#FFF', fontWeight: '900', fontSize: 13, letterSpacing: 2 },
   creditsBody: { color: '#F8FAFC', fontSize: 22, fontWeight: '900', textAlign: 'center', marginTop: 12 },
   creditsBy: { color: '#22D3EE', fontSize: 16, fontWeight: '700', textAlign: 'center', marginTop: 6 },
-  creditsCopy: { color: '#94A3B8', fontSize: 11, textAlign: 'center', marginTop: 16, marginBottom: 8 }
+  creditsCopy: { color: '#94A3B8', fontSize: 11, textAlign: 'center', marginTop: 16, marginBottom: 8 },
+  creditsVersion: { color: '#94A3B8', fontSize: 11, textAlign: 'center', marginTop: 2, fontVariant: ['tabular-nums'] },
+  creditsUpdateId: { color: '#64748B', fontSize: 10, textAlign: 'center', marginTop: 2, marginBottom: 8, fontVariant: ['tabular-nums'] }
 });
