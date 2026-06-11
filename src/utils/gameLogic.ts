@@ -54,6 +54,7 @@ const SHAPE_RULES: Record<BowlShape, {
   rimAboveAllowance: number;
   maxVerticalSpeed: number;
   maxTotalSpeed: number;
+  minMarbles: number;
   requiredAtRim: number;
   allowEdgeSpill: boolean;
 }> = {
@@ -63,6 +64,7 @@ const SHAPE_RULES: Record<BowlShape, {
     rimAboveAllowance: 80,
     maxVerticalSpeed: 1.2,
     maxTotalSpeed: 1.6,
+    minMarbles: 8,
     requiredAtRim: 3,
     allowEdgeSpill: false,
   },
@@ -72,6 +74,7 @@ const SHAPE_RULES: Record<BowlShape, {
     rimAboveAllowance: 90,
     maxVerticalSpeed: 1.8,
     maxTotalSpeed: 2.8,
+    minMarbles: 5,
     requiredAtRim: 2,
     allowEdgeSpill: true,
   },
@@ -81,6 +84,7 @@ const SHAPE_RULES: Record<BowlShape, {
     rimAboveAllowance: 85,
     maxVerticalSpeed: 1.5,
     maxTotalSpeed: 2.0,
+    minMarbles: 5,
     requiredAtRim: 2,
     allowEdgeSpill: false,
   },
@@ -99,7 +103,7 @@ const getShapeRules = (shape?: BowlShape) => SHAPE_RULES[shape ?? 'circle'];
 
 /**
  * Deterministic overflow rule:
- * - need at least 5 marbles in play
+ * - need enough marbles in play for the current shape
  * - only consider marbles whose TOP edge has reached the rim zone
  * - require those marbles to be horizontally inside the active bowl opening
  * - require them to be settled enough for the current shape
@@ -114,10 +118,8 @@ export const isOverflowing = (
   shape?: BowlShape,
 ): boolean => {
   // New, deterministic, shape-aware overflow tester
-  const MIN_MARBLES = 5;
-  if (marbles.length < MIN_MARBLES) return false;
-
   const rules = getShapeRules(shape);
+  if (marbles.length < rules.minMarbles) return false;
   let piledAtRim = 0;
   let edgeSpill = 0;
 

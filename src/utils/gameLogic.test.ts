@@ -44,13 +44,28 @@ describe('isOverflowing', () => {
   const radius = 100;
   const rimY = 300;
 
-  it('returns true for a circle when three settled marbles form a cap at the rim', () => {
+  it('returns false for a circle when tilt clusters only five marbles near the rim', () => {
     const marbles = [
       settled(centerX - 24, rimY - 8),
       settled(centerX, rimY - 10),
       settled(centerX + 24, rimY - 6),
       settled(centerX, rimY + 48),
       settled(centerX - 14, rimY + 74),
+    ];
+
+    expect(isOverflowing(marbles, rimY, centerX, radius, 'circle')).toBe(false);
+  });
+
+  it('returns true for a circle when enough marbles form a settled cap at the rim', () => {
+    const marbles = [
+      settled(centerX - 24, rimY - 8),
+      settled(centerX, rimY - 10),
+      settled(centerX + 24, rimY - 6),
+      settled(centerX, rimY + 35),
+      settled(centerX - 18, rimY + 55),
+      settled(centerX + 18, rimY + 70),
+      settled(centerX - 8, rimY + 86),
+      settled(centerX + 8, rimY + 98),
     ];
 
     expect(isOverflowing(marbles, rimY, centerX, radius, 'circle')).toBe(true);
