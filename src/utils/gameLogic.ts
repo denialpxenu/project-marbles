@@ -46,7 +46,7 @@ export const countInBowl = (
   return count;
 };
 
-type BowlShape = 'circle' | 'square' | 'hexagon';
+export type BowlShape = 'circle' | 'square' | 'hexagon' | 'inverted';
 
 const SHAPE_RULES: Record<BowlShape, {
   innerOpeningFactor: number;
@@ -88,6 +88,19 @@ const SHAPE_RULES: Record<BowlShape, {
     requiredAtRim: 2,
     allowEdgeSpill: false,
   },
+  // Inverted = dome (half-circle opening downward) under reversed gravity.
+  // Y-axis is mirrored relative to a normal circle: rim is at the BOTTOM of the bowl,
+  // marbles "fall up" into the dome, and overflow = settled marbles back at the rim opening.
+  inverted: {
+    innerOpeningFactor: 1,
+    rimBelowAllowance: 80, // mirrored: above-allowance for normal becomes below-allowance for inverted
+    rimAboveAllowance: 10,
+    maxVerticalSpeed: 1.2,
+    maxTotalSpeed: 1.6,
+    minMarbles: 8,
+    requiredAtRim: 3,
+    allowEdgeSpill: false,
+  },
 };
 
 export const calculateBonusPoints = (guess: number | null, actual: number): number => {
@@ -126,14 +139,18 @@ export const isOverflowing = (
   for (const m of marbles) {
     const radius = m.circleRadius ?? 14;
     const dx = bowlCenterX !== undefined ? Math.abs(m.position.x - bowlCenterX) : 0;
-    const topY = m.position.y - radius;
+    // For inverted bowls, rim is at the bottom of the dome: track BOTTOM edge of marble.
+    // For normal bowls, track TOP edge of marble (existing behaviour).
+    const probeY = shape === 'inverted'
+      ? m.position.y + radius   // bottom edge — closest to inverted rim opening
+      : m.position.y - radius;  // top edge — closest to normal rim opening
     const vy = m.velocity?.y ?? 0;
     const vx = m.velocity?.x ?? 0;
     const speed = Math.sqrt(vx * vx + vy * vy);
 
     // 1) Stick to rim window per shape
-    if (topY > rimY + rules.rimBelowAllowance) continue;
-    if (topY < rimY - rules.rimAboveAllowance) continue;
+    if (probeY > rimY + rules.rimBelowAllowance) continue;
+    if (probeY < rimY - rules.rimAboveAllowance) continue;
     if (Math.abs(vy) > rules.maxVerticalSpeed) continue;
     if (speed > rules.maxTotalSpeed) continue;
 

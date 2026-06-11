@@ -23,7 +23,7 @@ import Constants from 'expo-constants';
 // Version line for OTA verification — shown in Credits.
 // Build version comes from app.json; updateId is the EAS Update group ID (or "embedded" pre-OTA).
 const APP_VERSION = (Constants.expoConfig?.version as string | undefined) ?? '1.0.0';
-const OTA_TAG = 'v1.0.0+ota1'; // bump this each OTA push so users can see "is the update on?"
+const OTA_TAG = 'v1.0.0+ota3'; // bump this each OTA push so users can see "is the update on?"
 
 const { width, height } = Dimensions.get('window');
 
@@ -49,6 +49,7 @@ const BOWL_LEVELS: { shape: BowlShape; title: string }[] = [
   { shape: 'circle', title: 'The Glass Basin' },
   { shape: 'square', title: 'The Cube' },
   { shape: 'hexagon', title: 'The Crystal Cell' },
+  { shape: 'inverted', title: 'The Inverted Vessel' },
 ];
 
 const colors = {

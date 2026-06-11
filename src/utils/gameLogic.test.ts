@@ -229,3 +229,88 @@ describe('countInBowl', () => {
   });
 });
 
+
+describe('isOverflowing — inverted bowl', () => {
+  // Inverted dome: opening points DOWN. rimY is the bottom edge of the dome
+  // (where marbles enter from below and can spill back out). The dome interior
+  // extends UPWARDS from rimY by `radius`. Under reversed gravity, "settled"
+  // marbles sit at the top of the dome (smallest Y); marbles back near rimY
+  // with low velocity = overflow.
+  const rimY = 600;                 // bottom of dome
+  const bowlCenterX = 200;
+  const bowlRadius = 140;
+  const marbleR = 14;
+
+  // Helper: a marble whose BOTTOM edge sits at the rim, centered horizontally.
+  const atRim = (offsetX = 0): Marble => ({
+    position: { x: bowlCenterX + offsetX, y: rimY - marbleR },
+    velocity: { x: 0, y: 0 },
+  });
+
+  it('returns false when too few marbles are in play (< minMarbles for inverted)', () => {
+    // Only 5 settled marbles at the rim — under the inverted minMarbles=8 floor.
+    const marbles: Marble[] = Array.from({ length: 5 }, (_, i) => atRim((i - 2) * 4));
+    expect(isOverflowing(marbles, rimY, bowlCenterX, bowlRadius, 'inverted')).toBe(false);
+  });
+
+  it('returns true when enough settled marbles are piled at the inverted rim opening', () => {
+    // 9 marbles, 3 of them sitting at the rim (bottom edge ≈ rimY), settled.
+    const piled: Marble[] = [
+      atRim(-6), atRim(0), atRim(6),
+      // 6 filler marbles deep inside the dome (well above rimY → outside rim window)
+      ...Array.from({ length: 6 }, (_, i): Marble => ({
+        position: { x: bowlCenterX + (i - 3) * 8, y: rimY - bowlRadius * 0.9 },
+        velocity: { x: 0, y: 0 },
+      })),
+    ];
+    expect(isOverflowing(piled, rimY, bowlCenterX, bowlRadius, 'inverted')).toBe(true);
+  });
+
+  it('returns false for an inverted bowl when 5 marbles cluster near rim under tilt (small-count guard)', () => {
+    // Regression: under tilt, a few marbles can drift toward rim. With only 5
+    // total, inverted's minMarbles=8 should prevent a false overflow.
+    const marbles: Marble[] = [
+      atRim(-8), atRim(-4), atRim(0), atRim(4), atRim(8),
+    ];
+    expect(isOverflowing(marbles, rimY, bowlCenterX, bowlRadius, 'inverted')).toBe(false);
+  });
+
+  it('ignores marbles deep inside the dome (far above rimY)', () => {
+    // 10 marbles, all settled near the top of the dome — none at the rim window.
+    const marbles: Marble[] = Array.from({ length: 10 }, (_, i): Marble => ({
+      position: { x: bowlCenterX + (i - 5) * 10, y: rimY - bowlRadius * 0.95 },
+      velocity: { x: 0, y: 0 },
+    }));
+    expect(isOverflowing(marbles, rimY, bowlCenterX, bowlRadius, 'inverted')).toBe(false);
+  });
+
+  it('ignores marbles moving fast through the rim window (in transit, not settled)', () => {
+    // 9 marbles total, but the 3 near the rim are still moving (|vy| > maxVerticalSpeed=1.2).
+    const movingThroughRim: Marble[] = Array.from({ length: 3 }, (_, i): Marble => ({
+      position: { x: bowlCenterX + (i - 1) * 6, y: rimY - marbleR },
+      velocity: { x: 0, y: -8 }, // fast upward = still flying into dome
+    }));
+    const deep: Marble[] = Array.from({ length: 6 }, (_, i): Marble => ({
+      position: { x: bowlCenterX + (i - 3) * 8, y: rimY - bowlRadius * 0.9 },
+      velocity: { x: 0, y: 0 },
+    }));
+    expect(isOverflowing(
+      [...movingThroughRim, ...deep], rimY, bowlCenterX, bowlRadius, 'inverted'
+    )).toBe(false);
+  });
+
+  it('ignores marbles outside the dome opening horizontally', () => {
+    // 9 marbles total, 3 "at rim Y" but pushed off to the side beyond the opening.
+    const outside: Marble[] = Array.from({ length: 3 }, (_, i): Marble => ({
+      position: { x: bowlCenterX + bowlRadius + 40 + i * 10, y: rimY - marbleR },
+      velocity: { x: 0, y: 0 },
+    }));
+    const deep: Marble[] = Array.from({ length: 6 }, (_, i): Marble => ({
+      position: { x: bowlCenterX + (i - 3) * 8, y: rimY - bowlRadius * 0.9 },
+      velocity: { x: 0, y: 0 },
+    }));
+    expect(isOverflowing(
+      [...outside, ...deep], rimY, bowlCenterX, bowlRadius, 'inverted'
+    )).toBe(false);
+  });
+});
