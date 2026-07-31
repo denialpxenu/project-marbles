@@ -79,6 +79,7 @@ jest.mock('lucide-react-native', () => ({
   ArrowRight: 'ArrowRight',
   LogOut: 'LogOut',
   Cloud: 'Cloud',
+  Lock: 'Lock',
   RotateCcw: 'RotateCcw',
 }));
 
@@ -267,6 +268,60 @@ describe('OnyxMarbles Screen', () => {
       fireEvent.press(toggle);
       const after = screen.getByTestId('tilt-gravity-toggle').props.accessibilityState?.checked;
       expect(after).toBe(true);
+    });
+
+    it('shows a Sound toggle in the menu, defaults ON, and flips when pressed', () => {
+      const screen = openMenu();
+      expect(screen.getByText('Sound')).toBeTruthy();
+      const toggle = screen.getByTestId('sound-toggle');
+      // Audio cues are part of the shipped vibe — default ON.
+      expect(toggle.props.accessibilityState?.checked).toBe(true);
+      fireEvent.press(toggle);
+      const after = screen.getByTestId('sound-toggle').props.accessibilityState?.checked;
+      expect(after).toBe(false);
+    });
+
+    it('opens a Skin Picker modal when the palette button is tapped', () => {
+      const screen = render(<OnyxMarbles />);
+      fireEvent.press(screen.getByText('START PLAYING'));
+      fireEvent.changeText(screen.getByPlaceholderText('Enter guess...'), '20');
+      fireEvent.press(screen.getByText('SET PREDICTION'));
+      // Tap palette icon → picker modal opens
+      fireEvent.press(screen.getByTestId('skin-picker-button'));
+      expect(screen.getByTestId('skin-picker-modal')).toBeTruthy();
+      // All catalog skins listed
+      expect(screen.getByTestId('skin-option-granite')).toBeTruthy();
+      expect(screen.getByTestId('skin-option-obsidian')).toBeTruthy();
+      expect(screen.getByTestId('skin-option-metals')).toBeTruthy();
+      expect(screen.getByTestId('skin-option-cosmic')).toBeTruthy();
+    });
+
+    it('marks unowned skins as locked and free/owned skins as available', () => {
+      const screen = render(<OnyxMarbles />);
+      fireEvent.press(screen.getByText('START PLAYING'));
+      fireEvent.changeText(screen.getByPlaceholderText('Enter guess...'), '20');
+      fireEvent.press(screen.getByText('SET PREDICTION'));
+      fireEvent.press(screen.getByTestId('skin-picker-button'));
+      // Free skins should NOT show a lock badge
+      expect(screen.queryByTestId('skin-lock-granite')).toBeNull();
+      expect(screen.queryByTestId('skin-lock-obsidian')).toBeNull();
+      // Locked skins SHOULD show a lock badge
+      expect(screen.getByTestId('skin-lock-metals')).toBeTruthy();
+      expect(screen.getByTestId('skin-lock-cosmic')).toBeTruthy();
+    });
+
+    it('switches the active skin when an owned option is tapped', () => {
+      const screen = render(<OnyxMarbles />);
+      fireEvent.press(screen.getByText('START PLAYING'));
+      fireEvent.changeText(screen.getByPlaceholderText('Enter guess...'), '20');
+      fireEvent.press(screen.getByText('SET PREDICTION'));
+      // Open picker, tap obsidian, verify the active label shows obsidian
+      fireEvent.press(screen.getByTestId('skin-picker-button'));
+      fireEvent.press(screen.getByTestId('skin-option-obsidian'));
+      // Picker closes on selection
+      expect(screen.queryByTestId('skin-picker-modal')).toBeNull();
+      // Active skin name shows on the HUD
+      expect(screen.getByText(/Deep Obsidian/i)).toBeTruthy();
     });
 
     it('shows a Credits button in the menu', () => {

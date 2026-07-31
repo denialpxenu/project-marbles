@@ -9,24 +9,26 @@ import Auth from '../src/components/Auth';
 import * as Haptics from 'expo-haptics';
 import { BlurView } from 'expo-blur';
 import { calculateBonusPoints, isOverflowing, countInBowl } from '../src/utils/gameLogic';
-import { Zap, Palette, HelpCircle, ArrowRight, LogOut, Cloud } from 'lucide-react-native';
+import { Zap, Palette, HelpCircle, ArrowRight, LogOut, Cloud, Lock } from 'lucide-react-native';
 import { Session } from '@supabase/supabase-js';
 import { Svg, Path } from 'react-native-svg';
 import { useMonetization } from '../src/monetization/MonetizationProvider';
-import { playCue } from '../src/audio/SoundManager';
+import { playCue, setSoundEnabled, isSoundEnabled } from '../src/audio/SoundManager';
 import { createSwipeExitDetector } from '../src/exit/SwipeExitDetector';
 import { createTiltGravity } from '../src/physics/TiltGravity';
 import { Accelerometer } from 'expo-sensors';
+import { SKINS as CATALOG_SKINS, isUnlocked } from '../src/content/catalog';
 import * as Updates from 'expo-updates';
 import Constants from 'expo-constants';
 
 // Version line for OTA verification — shown in Credits.
 // Build version comes from app.json; updateId is the EAS Update group ID (or "embedded" pre-OTA).
 const APP_VERSION = (Constants.expoConfig?.version as string | undefined) ?? '1.0.0';
-const OTA_TAG = 'v1.0.0+ota3'; // bump this each OTA push so users can see "is the update on?"
+const OTA_TAG = 'v1.0.0+ota4'; // bump this each OTA push so users can see "is the update on?"
 
 const { width, height } = Dimensions.get('window');
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const SKIN_CONFIG: Record<string, { name: string; bg: any; bgColor?: string; bowlColor: string; marbleBase: string; boostColor: string }> = {
   granite: {
     name: 'Classic Granite',
@@ -42,7 +44,26 @@ const SKIN_CONFIG: Record<string, { name: string; bg: any; bgColor?: string; bow
     bowlColor: 'rgba(99, 102, 241, 0.1)',
     marbleBase: '#10B981',
     boostColor: '#EC4899',
-  }
+  },
+  // Locked skins — only renderable after IAP unlocks them. Visuals derive
+  // from the catalog entry's marble + boost color IDs (matched against
+  // catalog MARBLE_COLORS).
+  metals: {
+    name: 'Heavy Metals',
+    bg: null,
+    bgColor: '#0F172A',
+    bowlColor: 'rgba(255, 215, 0, 0.18)',
+    marbleBase: '#FFD700',
+    boostColor: '#E5E4E2',
+  },
+  cosmic: {
+    name: 'Cosmic Drift',
+    bg: null,
+    bgColor: '#1E1B4B',
+    bowlColor: 'rgba(244, 114, 182, 0.2)',
+    marbleBase: '#A78BFA',
+    boostColor: '#F472B6',
+  },
 };
 
 const BOWL_LEVELS: { shape: BowlShape; title: string }[] = [
@@ -139,6 +160,7 @@ export default function OnyxMarbles() {
   const [marbles, setMarbles] = useState<any[]>([]);
   const [isBoostActive, setIsBoostActive] = useState(false);
   const [currentSkin, setCurrentSkin] = useState<keyof typeof SKIN_CONFIG>('granite');
+  const [skinPickerOpen, setSkinPickerOpen] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   
   // Guessing Mechanic
@@ -152,6 +174,14 @@ export default function OnyxMarbles() {
 
   // Settings menu (opened via the exit button)
   const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
+
+  // Sound on/off — defaults to whatever SoundManager currently reports
+  // (default true), and mirrors changes back to the singleton so audio
+  // cues respect the user's choice.
+  const [soundEnabled, setSoundEnabledState] = useState<boolean>(isSoundEnabled());
+  useEffect(() => {
+    setSoundEnabled(soundEnabled);
+  }, [soundEnabled]);
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [visualEffectsEnabled, setVisualEffectsEnabled] = useState(true);
   // Opt-in: phone-tilt-driven gravity. Off by default so the existing
@@ -592,7 +622,7 @@ export default function OnyxMarbles() {
         </Modal>
 
         <View style={styles.controls}>
-          <TouchableOpacity style={styles.iconButton} onPress={() => setCurrentSkin(currentSkin === 'granite' ? 'obsidian' : 'granite')}>
+          <TouchableOpacity testID="skin-picker-button" style={styles.iconButton} onPress={() => setSkinPickerOpen(true)}>
             <Palette size={24} color="#F8FAFC" />
           </TouchableOpacity>
           
@@ -635,6 +665,19 @@ export default function OnyxMarbles() {
                     <Text style={styles.menuLabel}>Visual Effects</Text>
                     <View style={[styles.radio, visualEffectsEnabled && styles.radioOn]}>
                       {visualEffectsEnabled && <View style={styles.radioDot} />}
+                    </View>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    testID="sound-toggle"
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: soundEnabled }}
+                    style={styles.menuRow}
+                    onPress={() => setSoundEnabledState(v => !v)}
+                  >
+                    <Text style={styles.menuLabel}>Sound</Text>
+                    <View style={[styles.radio, soundEnabled && styles.radioOn]}>
+                      {soundEnabled && <View style={styles.radioDot} />}
                     </View>
                   </TouchableOpacity>
 
@@ -700,6 +743,54 @@ export default function OnyxMarbles() {
             </View>
           </View>
         </Modal>
+
+        {/* Skin Picker (floating) */}
+        <Modal visible={skinPickerOpen} transparent animationType="fade" onRequestClose={() => setSkinPickerOpen(false)}>
+          <View style={styles.menuOverlay} testID="skin-picker-modal">
+            <View style={styles.menuPanel}>
+              <Text style={styles.menuTitle}>SKINS</Text>
+
+              {CATALOG_SKINS.map((catalogSkin) => {
+                const unlocked = isUnlocked(monetization.entitlements, catalogSkin);
+                const isActive = currentSkin === catalogSkin.id;
+                return (
+                  <TouchableOpacity
+                    key={catalogSkin.id}
+                    testID={`skin-option-${catalogSkin.id}`}
+                    accessibilityState={{ selected: isActive, disabled: !unlocked }}
+                    style={[styles.menuRow, isActive && styles.menuRowActive, !unlocked && styles.menuRowLocked]}
+                    onPress={() => {
+                      if (!unlocked) return; // TODO: route to IAP purchase flow
+                      setCurrentSkin(catalogSkin.id as keyof typeof SKIN_CONFIG);
+                      setSkinPickerOpen(false);
+                    }}
+                  >
+                    <Text style={[styles.menuLabel, !unlocked && styles.menuLabelLocked]}>
+                      {catalogSkin.name}
+                    </Text>
+                    {unlocked ? (
+                      <View style={[styles.radio, isActive && styles.radioOn]}>
+                        {isActive && <View style={styles.radioDot} />}
+                      </View>
+                    ) : (
+                      <View testID={`skin-lock-${catalogSkin.id}`}>
+                        <Lock size={18} color="#64748B" />
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+
+              <TouchableOpacity
+                testID="skin-picker-close"
+                style={styles.menuCloseBtn}
+                onPress={() => setSkinPickerOpen(false)}
+              >
+                <Text style={styles.menuCloseText}>CLOSE</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Modal>
       </ImageBackground>
     </SafeAreaView>
   );
@@ -762,6 +853,9 @@ const styles = StyleSheet.create({
   menuPanel: { backgroundColor: '#1E293B', width: '85%', maxWidth: 360, padding: 24, borderRadius: 24, borderWidth: 1, borderColor: '#334155' },
   menuTitle: { color: '#F8FAFC', fontSize: 14, fontWeight: '900', letterSpacing: 2, textAlign: 'center', marginBottom: 18 },
   menuRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 12, borderRadius: 12, backgroundColor: 'rgba(15, 23, 42, 0.6)', marginBottom: 10 },
+  menuRowActive: { borderWidth: 1, borderColor: '#6366F1' },
+  menuRowLocked: { opacity: 0.55 },
+  menuLabelLocked: { color: '#94A3B8' },
   menuRowDanger: { backgroundColor: 'rgba(239, 68, 68, 0.08)', borderWidth: 1, borderColor: 'rgba(239, 68, 68, 0.3)' },
   menuLabel: { color: '#F8FAFC', fontSize: 15, fontWeight: '700' },
   radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: '#475569', justifyContent: 'center', alignItems: 'center' },
